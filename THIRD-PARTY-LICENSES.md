@@ -32,7 +32,6 @@ Apache License Version 2.0
  * ch.admin.bit.jeap:jeap-reaction-observer-domain - [ch.admin.bit.jeap:jeap-reaction-observer-domain](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/tree/main/jeap-reaction-observer-domain)
  * ch.admin.bit.jeap:jeap-reaction-observer-events - [ch.admin.bit.jeap:jeap-reaction-observer-events](https://github.com/jeap-admin-ch/jeap-reaction-observer/tree/main/jeap-reaction-observer-events)
  * ch.admin.bit.jeap:jeap-reaction-observer-header-starter - [ch.admin.bit.jeap:jeap-reaction-observer-header-starter](https://github.com/jeap-admin-ch/jeap-reaction-observer/tree/main/jeap-reaction-observer-header-starter)
- * ch.admin.bit.jeap:jeap-reaction-observer-header-starter - [ch.admin.bit.jeap:jeap-reaction-observer-header-starter](https://github.com/jeap-admin-ch/jeap-reaction-observer/tree/main/jeap-reaction-observer-header-starter)
  * ch.admin.bit.jeap:jeap-reaction-observer-http - [ch.admin.bit.jeap:jeap-reaction-observer-http](https://github.com/jeap-admin-ch/jeap-reaction-observer/tree/main/jeap-reaction-observer-http)
  * ch.admin.bit.jeap:jeap-reaction-observer-kafka - [ch.admin.bit.jeap:jeap-reaction-observer-kafka](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/tree/main/jeap-reaction-observer-kafka)
  * ch.admin.bit.jeap:jeap-reaction-observer-messaging - [ch.admin.bit.jeap:jeap-reaction-observer-messaging](https://github.com/jeap-admin-ch/jeap-reaction-observer/tree/main/jeap-reaction-observer-messaging)

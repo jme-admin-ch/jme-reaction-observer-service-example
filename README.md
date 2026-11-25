@@ -198,6 +198,12 @@ kind of interface a reaction has, e.g. the HTTP operations that trigger it and t
 (`/api/graphs/**`) shows messages only: a reaction triggered by a REST request is shown there without trigger, and
 the two reactions checking an order look alike.
 
+A service does not report a reaction only once: it remembers the reactions it has identified for one
+identification period (`jeap.reaction.observer.reidentification-period`, 24 hours by default). Then it
+identifies each reaction again the next time it occurs and reports it once more. The Reaction Observer Service
+already knows the reaction, so its graphs do not change. An identification that never reached the Reaction
+Observer Service is therefore reported again the next time the reaction occurs after the period is over.
+
 ### Running the demo
 
 Start the infrastructure (see [Infrastructure](#infrastructure)), build the project and start the Reaction
@@ -295,7 +301,9 @@ This will:
 4. `DemoSystemIT`: additionally start the five services of the demo system, submit orders running through all
    cases of the demo system and verify through the REST API what the Reaction Observer Service sees of the
    resulting chains (see [What the Reaction Observer Service sees](#what-the-reaction-observer-service-sees)),
-   in the API v1 and in the API v2.
+   in the API v1 and in the API v2. Then, with the identification period of the order service shortened to
+   15 seconds, show that the order service identifies the reaction of its start endpoint again after one period:
+   the test reads the topic `jme-reaction-identified` and sees a second report with a new idempotence id.
 5. Stop all services and containers.
 
 Ensure Docker is running and ports 5433, 5434, 7781 and 9092 are available.

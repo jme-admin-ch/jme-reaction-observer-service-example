@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [13.44.0] - 2026-12-01
+
+### Changed
+
+- `DemoSystemIT` shows that the order service identifies its reactions again after its identification period,
+  which the test shortens to 15 seconds. See the README for details.
+
+### Dependencies
+    - **ch.admin.bit.jeap:jeap-reaction-observer**: 11.39.0 → 11.41.0: the services identify their reactions again
+      periodically and count only identified reactions. The jEAP parent manages this version, the temporary override
+      is removed
+
 ## [13.43.0] - 2026-12-01
 
 ### Dependencies

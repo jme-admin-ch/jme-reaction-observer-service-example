@@ -1,21 +1,27 @@
 package ch.admin.bit.jeap.jme.reactionobserver.test;
 
 import ch.admin.bit.jeap.jme.reactionobserver.event.order.checked.JmeRosOrderCheckResult;
+import ch.admin.bit.jeap.jme.reactionobserver.test.ReactionIdentifications.Report;
 import ch.admin.bit.jeap.jme.test.BootServiceSpringIntegrationTestBase;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static ch.admin.bit.jeap.jme.reactionobserver.event.order.checked.JmeRosOrderCheckResult.ACCEPTED;
@@ -55,8 +61,13 @@ import static org.awaitility.Awaitility.await;
  * </ol>
  * What the Reaction Observer Service sees is read through both versions of its graph API: the API v2 shows every kind
  * of interface, the API v1 messages only.
+ * <p>
+ * A second test shows that the order service identifies its reactions again once its identification period is over,
+ * which the test shortens to a few seconds. It runs after the first one: its orders would raise the counts the first
+ * test verifies.
  */
-@Import(DemoSystemEvents.class)
+@Import({DemoSystemEvents.class, ReactionIdentifications.class})
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
 
     private static final List<Integer> SERVICE_PORTS = reserveFreePorts(7);
@@ -82,6 +93,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     // Report the observed reactions every few seconds, so that the test does not wait for the default 5 minutes
     private static final String OBSERVED_EVENT_RATE = "jeap.reaction.observer.events.observed-event-rate-seconds";
     private static final String OBSERVED_EVENT_RATE_SECONDS = "3";
+    // Identify the reactions again every few seconds instead of every 24 hours (default), so that the test can show it
+    private static final String REIDENTIFICATION_PERIOD_PROPERTY = "jeap.reaction.observer.reidentification-period";
+    private static final Duration REIDENTIFICATION_PERIOD = Duration.ofSeconds(15);
 
     private static final String ORDER_SUBMITTED = "JmeRosOrderSubmittedEvent";
     private static final String ORDER_CHECKED = "JmeRosOrderCheckedEvent";
@@ -130,6 +144,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     @Autowired
     private DemoSystemEvents demoSystemEvents;
 
+    @Autowired
+    private ReactionIdentifications reactionIdentifications;
+
     private String readToken;
     private String writeToken;
 
@@ -157,6 +174,7 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         startService(ORDER_SERVICE, ORDER_SERVICE_BASE_URL, Map.of(
                 SERVER_PORT, port(2),
                 OBSERVED_EVENT_RATE, OBSERVED_EVENT_RATE_SECONDS,
+                REIDENTIFICATION_PERIOD_PROPERTY, REIDENTIFICATION_PERIOD.toSeconds() + "s",
                 "jme.ros.order-service.product-catalog-url", HEADER_ONLY_BASE_URL,
                 "jme.ros.order-service.price-service-url", NO_MESSAGING_BASE_URL,
                 "jme.ros.order-service.rating-service-url", EXTERNAL_BASE_URL,
@@ -179,6 +197,7 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     }
 
     @Test
+    @Order(1)
     void demoSystemRunsThroughAllCasesAndReactionObserverServiceSeesTheMessagesAndRestCallsOfTheChains() {
         // given/when: the first order runs through alone and identifies the reactions, then the others follow
         Map<String, DemoCase> demoCasesByOrderId = new LinkedHashMap<>();
@@ -253,6 +272,61 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
 
         // and: the services without the library report no reactions of their own: they are no components
         assertThat(getComponentNames()).doesNotContain(HEADER_ONLY, NO_MESSAGING, EXTERNAL);
+    }
+
+    /**
+     * The order service remembers the reactions it has identified for one identification period only. Then it
+     * identifies each reaction again the next time it occurs, and reports it once more, with a new idempotence id.
+     * This is shown on the reaction of its start endpoint: an order identifies it, and the next order after one
+     * period identifies the same reaction again, in a later period. The rules of the identification periods are
+     * verified by the tests of the Reaction Observer Library.
+     * <p>
+     * The test starts with a wait of one period, so that the first order identifies the reaction again even when
+     * the first test has identified it shortly before. Only a report that arrives more than one period late could
+     * still be mistaken for the report of the first order. The report of the second order is recognized by its
+     * later period: a late report of an earlier period cannot be mistaken for it.
+     */
+    @Test
+    @Order(2)
+    void orderServiceIdentifiesItsReactionsAgainAfterTheIdentificationPeriod() {
+        // given: the period of every earlier identification is over, and an order identifies the reaction of the start
+        // endpoint
+        DemoCase demoCase = DEMO_CASES.getFirst();
+        waitOneIdentificationPeriod();
+        Set<Report> beforeFirstOrder = reactionIdentifications.reportsTriggeredBy(ORDER_ENDPOINT);
+        submitOrder(demoCase);
+        Set<Report> reportsOfFirstOrder = await().atMost(Duration.ofSeconds(30))
+                .until(() -> reportsOfOrderEndpointSince(beforeFirstOrder), reports -> !reports.isEmpty());
+        assertThat(reportsOfFirstOrder).hasSize(1);
+        Report first = reportsOfFirstOrder.iterator().next();
+
+        // when: the next order arrives after the period of that identification
+        waitOneIdentificationPeriod();
+        submitOrder(demoCase);
+
+        // then: the same reaction is reported again, in a later identification period than by the first order. Between
+        // the end of that period and the second order, the order service has not observed its start endpoint.
+        await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                assertThat(reactionIdentifications.reportsTriggeredBy(ORDER_ENDPOINT)).anySatisfy(report -> {
+                    assertThat(report.reactionId()).isEqualTo(first.reactionId());
+                    assertThat(report.periodStart()).isGreaterThan(first.periodStart());
+                }));
+    }
+
+    /**
+     * Waits for one identification period: the period of an identification made before is over then, because it
+     * has started before that identification.
+     */
+    private static void waitOneIdentificationPeriod() {
+        // Awaitility instead of Thread.sleep; atMost only because it must exceed the poll delay
+        await().pollDelay(REIDENTIFICATION_PERIOD).atMost(REIDENTIFICATION_PERIOD.plusSeconds(1)).until(() -> true);
+    }
+
+    /** The reports of the reactions triggered by the start endpoint of the order service received since a snapshot. */
+    private Set<Report> reportsOfOrderEndpointSince(Set<Report> snapshot) {
+        Set<Report> reports = new HashSet<>(reactionIdentifications.reportsTriggeredBy(ORDER_ENDPOINT));
+        reports.removeAll(snapshot);
+        return reports;
     }
 
     /**

@@ -48,6 +48,8 @@ class ReactionObserverExampleIT extends BootServiceSpringIntegrationTestBase {
 
     // The path of an HTTP operation its caller named: the caller does not know the path patterns of the called service
     private static final String ANY_PATH = "/{*}";
+    // The reaction model version from which on the Reaction Observer Library observes REST calls
+    private static final int REACTION_MODEL_VERSION_WITH_HTTP = 2;
 
     @Autowired
     private KafkaTemplate<AvroMessageKey, AvroMessage> kafkaTemplate;
@@ -138,8 +140,9 @@ class ReactionObserverExampleIT extends BootServiceSpringIntegrationTestBase {
         //   path pattern
         // - a service that does not, e.g. a system outside of jEAP: the caller names the operation itself, by where
         //   the call went (the called host and the context of the called service) and the method, for any path
-        // The events have the reaction model version 1, the default of the builders: the Reaction Observer Service
-        // does not evaluate the model version yet, and no released version of the library reports a newer one.
+        // The events have the reaction model version 2, as the library reports them: it observes REST calls only from
+        // this model version on. The Reaction Observer Service evaluates the model version for the lineage of the
+        // reactions, and the default 1 of the builders would not fit a reaction with HTTP operations.
         String system = "jme-messaging-example-" + UUID.randomUUID();
         String component = "jme-http-consumer-service-" + UUID.randomUUID();
         String provider = "jme-http-provider-service-" + UUID.randomUUID();
@@ -153,7 +156,8 @@ class ReactionObserverExampleIT extends BootServiceSpringIntegrationTestBase {
                         TestObservation.ofHttpRequest(provider, "POST", pattern),
                         TestObservation.ofHttpRequest(target, "GET", ANY_PATH)),
                 "reaction-" + UUID.randomUUID());
-        sendSync("jme-reaction-identified", ReactionIdentifiedV2EventBuilder.buildEvent(system, component, reaction));
+        sendSync("jme-reaction-identified", ReactionIdentifiedV2EventBuilder.buildEvent(system, component, reaction,
+                REACTION_MODEL_VERSION_WITH_HTTP));
         await().untilAsserted(() -> assertThat(getComponentNames()).contains(component));
 
         // when: the reaction is observed three times
@@ -161,13 +165,15 @@ class ReactionObserverExampleIT extends BootServiceSpringIntegrationTestBase {
         Instant timeframeStart = now.minusSeconds(300);
         sendSync("jme-reactions-observed", new ReactionsObservedEventBuilder(component, system)
                 .serviceInstanceIdentifier(UUID.randomUUID())
+                .reactionModelVersion(REACTION_MODEL_VERSION_WITH_HTTP)
                 .countByReactionId(Map.of(reaction.id(), 3))
                 .timeframe(timeframeStart, now)
                 .build());
 
         // then: once aggregated and built into the graph, both versions of the graph API show the reaction with the
-        // same median - the API v1 with its messages only, the API v2 whole, with the HTTP operations it calls (the
-        // actions in the notation are sorted by name: "//…" before "MyCommand" before "jme-…")
+        // same median - the API v1 with its messages only, the API v2 whole, with the HTTP operations it calls and the
+        // reaction model version it was counted by (the actions in the notation are sorted by name: "//…" before
+        // "MyCommand" before "jme-…")
         String reactionInApiV2 = "MyDomainEvent -> {" + operationNamedByTheCaller + ", MyCommand, "
                 + operationNamedByItsProvider + "}";
         String observationDay = observationDayOf(timeframeStart);
@@ -184,6 +190,8 @@ class ReactionObserverExampleIT extends BootServiceSpringIntegrationTestBase {
             assertThat(apiV2.getList("graph.nodes.nodeType", String.class))
                     .containsExactlyInAnyOrder("MESSAGE", "MESSAGE", "HTTP_OPERATION", "HTTP_OPERATION", "REACTION");
             assertThat(apiV2.getInt("graph.nodes.find { it.nodeType == 'REACTION' }.median")).isEqualTo(3);
+            assertThat(apiV2.getInt("graph.nodes.find { it.nodeType == 'REACTION' }.reactionModelVersion"))
+                    .isEqualTo(REACTION_MODEL_VERSION_WITH_HTTP);
             assertThat(httpOperation(apiV2, operationNamedByItsProvider))
                     .containsEntry("interfaceType", "http_request")
                     .containsEntry("provider", provider)

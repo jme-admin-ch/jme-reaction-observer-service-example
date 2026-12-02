@@ -5,8 +5,8 @@ spring:
     banner-mode: off
   # jeap-reaction-observer-service-test pulls in jeap-reaction-observer-domain for its event builders and
   # domain model classes. Its DomainConfiguration unconditionally registers ReactionGraphBuilderService,
-  # which needs a JPA-backed ReactionGraphRepository - irrelevant here since this companion context only
-  # produces Kafka messages, and has no datasource of its own.
+  # which needs the JPA-backed repositories of the persistence module (e.g. ReactionRepository) - irrelevant
+  # here since this companion context only produces Kafka messages, and has no datasource of its own.
   autoconfigure:
     exclude:
       - ch.admin.bit.jeap.reaction.observer.domain.DomainConfiguration

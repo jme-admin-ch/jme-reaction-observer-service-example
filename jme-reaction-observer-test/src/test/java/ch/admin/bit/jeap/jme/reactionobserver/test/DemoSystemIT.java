@@ -97,6 +97,10 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     private static final String REIDENTIFICATION_PERIOD_PROPERTY = "jeap.reaction.observer.reidentification-period";
     private static final Duration REIDENTIFICATION_PERIOD = Duration.ofSeconds(15);
 
+    // The reaction model version the order service and the partner service observe by (jeap.reaction.observer
+    // .model-version in their application.yml)
+    private static final int DEMO_REACTION_MODEL_VERSION = 2;
+
     private static final String ORDER_SUBMITTED = "JmeRosOrderSubmittedEvent";
     private static final String ORDER_CHECKED = "JmeRosOrderCheckedEvent";
     private static final String CREDIT_RESERVED = "JmeRosCreditReservedEvent";
@@ -340,17 +344,30 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
      * reservation (500) is not counted, see {@link #assertFailedAndRejectedExecutionsAreNotCounted()}.</li>
      * </ul>
      * The API v2 shows the REST requests and calls as HTTP operations. The API v1 shows the same reactions with their
-     * messages only: the reactions triggered by a REST request have no trigger there. The reaction model version of a
-     * reaction is not verified: the API v2 does not derive it yet.
+     * messages only: the reactions triggered by a REST request have no trigger there.
+     * <p>
+     * The API v2 also shows the lineage of the reactions: both services observe by reaction model version 2 only, so
+     * every reaction shows that model version and today as the last day it was observed. No reaction has been counted
+     * by a lower model version, so there is no earlier view of a reaction: no reaction has a predecessor, and none is
+     * superseded.
      */
     private void assertReactionObserverServiceSeesTheMessagesAndRestCallsOfTheChains() {
-        triggerAggregation(LocalDate.now().toString());
+        String today = LocalDate.now().toString();
+        triggerAggregation(today);
 
         JsonPath graphOfOrderService = graphOfApiV2(ORDER_SERVICE);
         JsonPath graphOfPartnerService = graphOfApiV2(PARTNER_SERVICE);
         assertThat(ReactionGraphs.ofApiV2(graphOfOrderService)).containsExactlyInAnyOrder(
                 ORDER_SUBMISSION, ORDER_CHECK, ORDER_CHECK_WITH_RATING);
         assertThat(ReactionGraphs.ofApiV2(graphOfPartnerService)).containsExactly(CREDIT_RESERVATION);
+
+        assertThat(ReactionGraphs.lineagesOfApiV2(graphOfOrderService)).containsExactlyInAnyOrder(
+                activeToday(ORDER_SUBMISSION, today), activeToday(ORDER_CHECK, today),
+                activeToday(ORDER_CHECK_WITH_RATING, today));
+        assertThat(ReactionGraphs.lineagesOfApiV2(graphOfPartnerService)).containsExactly(
+                activeToday(CREDIT_RESERVATION, today));
+        assertThat(ReactionGraphs.predecessorsOfApiV2(graphOfOrderService)).isEmpty();
+        assertThat(ReactionGraphs.predecessorsOfApiV2(graphOfPartnerService)).isEmpty();
 
         // The called service is the provider of an HTTP operation it has named itself; the operation the order
         // service has named is provided by "the target", i.e. the host and the context of the call. The start
@@ -533,6 +550,14 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
      */
     private static String reaction(String trigger, String... actions) {
         return ReactionGraphs.notation(trigger, List.of(actions));
+    }
+
+    /**
+     * A reaction of the demo system with the lineage the API v2 shows for it: active, observed by the reaction model
+     * version of the demo system, last on the day given.
+     */
+    private static String activeToday(String reaction, String today) {
+        return ReactionGraphs.lineage(reaction, "ACTIVE", DEMO_REACTION_MODEL_VERSION, today);
     }
 
     private static String port(int index) {

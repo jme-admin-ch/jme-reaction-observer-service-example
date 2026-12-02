@@ -30,6 +30,7 @@ final class ReactionGraphs {
     private static final String REACTION = "REACTION";
     private static final String TRIGGER = "TRIGGER";
     private static final String ACTION = "ACTION";
+    private static final String PREDECESSOR = "PREDECESSOR";
     private static final String ID = "id";
 
     private ReactionGraphs() {
@@ -117,6 +118,46 @@ final class ReactionGraphs {
         reactions.forEach(reaction -> notations.put(reaction,
                 notation(triggers.get(reaction), actions.getOrDefault(reaction, Set.of()))));
         return notations;
+    }
+
+    /**
+     * The lineage of the reactions of a graph of the API v2: each reaction with the fields the API v2 derives from its
+     * daily counts, in the format of {@link #lineage(String, String, int, String)}.
+     */
+    static List<String> lineagesOfApiV2(JsonPath graph) {
+        Map<String, String> notations = notationsOfApiV2(graph);
+        return nodes(graph).stream()
+                .filter(node -> REACTION.equals(node.get(NODE_TYPE)))
+                .map(node -> lineage(notations.get((String) node.get(ID)), (String) node.get("status"),
+                        ((Number) node.get("reactionModelVersion")).intValue(), (String) node.get("lastObserved")))
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * The predecessor edges of a graph of the API v2, each as "successor => predecessor", with both reactions in the
+     * notation "trigger -> {actions}". An edge points from a reaction to a possible earlier view of it, reported by a
+     * lower reaction model version.
+     */
+    static List<String> predecessorsOfApiV2(JsonPath graph) {
+        Map<String, String> notations = notationsOfApiV2(graph);
+        return edges(graph).stream()
+                .filter(edge -> PREDECESSOR.equals(edge.get(EDGE_TYPE)))
+                .map(edge -> notations.get((String) edge.get("sourceId")) + " => " + notations.get((String) edge.get("targetId")))
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * @param notation             the reaction in the notation "trigger -> {actions}"
+     * @param status               the status of the reaction, ACTIVE or SUPERSEDED
+     * @param reactionModelVersion the reaction model version of the reaction
+     * @param lastObserved         the last day the reaction was observed on, as YYYY-MM-DD, null if none
+     * @return the reaction with its lineage, as "notation: status=..., reactionModelVersion=..., lastObserved=..."
+     */
+    static String lineage(String notation, String status, int reactionModelVersion, String lastObserved) {
+        return notation + ": status=" + status + ", reactionModelVersion=" + reactionModelVersion
+                + ", lastObserved=" + lastObserved;
     }
 
     /**

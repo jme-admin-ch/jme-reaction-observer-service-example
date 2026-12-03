@@ -1,8 +1,8 @@
 publiccodeYmlVersion: 0.5.0
 name: jme-reaction-observer-service
 applicationSuite: JME
-softwareVersion: 13.44.1
-releaseDate: 2026-12-02
+softwareVersion: 13.45.0
+releaseDate: 2026-12-03
 url: "https://github.com/jme-admin-ch/jme-reaction-observer-service.git"
 landingURL: "https://github.com/jme-admin-ch/jme"
 platforms:

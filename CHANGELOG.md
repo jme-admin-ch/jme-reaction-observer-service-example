@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [13.45.0] - 2026-12-03
+
+### Dependencies
+- **ch.admin.bit.jeap:jeap-spring-boot-parent**: 41.45.1 → 41.46.0 (minor)
+- **ch.admin.bit.jeap:jeap-reaction-observer-service-instance**: 12.28.0 → 12.30.0 (minor)
+- **ch.admin.bit.jeap:jeap-oauth-mock-server**: 11.22.0 → 11.24.0 (minor)
+- **ch.admin.bit.jeap:jeap-reaction-observer-service-test**: 12.28.0 → 12.30.0 (minor)
+
 ## [13.44.1] - 2026-12-02
 
 ### Dependencies

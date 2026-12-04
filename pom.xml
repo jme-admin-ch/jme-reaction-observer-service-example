@@ -41,9 +41,6 @@
 
     <properties>
         <jme-spring-boot-integration-test.version>10.0.0</jme-spring-boot-integration-test.version>
-        <!-- the MCP client of the integration tests; the version of the MCP server comes with the Reaction Observer
-             Service -->
-        <mcp-sdk.version>2.2.0</mcp-sdk.version>
         <jeap-oauth-mock-server.version>12.0.0</jeap-oauth-mock-server.version>
         <maven.javadoc.skip>false</maven.javadoc.skip>
         <!-- Version of the JmeRos* message types of the demo system in the jme-message-type-registry -->

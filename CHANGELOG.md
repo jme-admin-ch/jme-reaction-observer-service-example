@@ -17,7 +17,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **ch.admin.bit.jeap:jeap-reaction-observer-service-instance**: 13.0.0 → 13.1.0 (minor)
 - **ch.admin.bit.jeap:jeap-reaction-observer-mcp**: added
 - **ch.admin.bit.jeap:jeap-reaction-observer-service-test**: 13.0.0 → 13.1.0 (minor)
-- **io.modelcontextprotocol.sdk:mcp**: 2.2.0 added as test dependency, the MCP client of the integration tests
+- **org.springframework.ai:spring-ai-mcp**: added as test dependency, for the MCP client of the integration tests
+
 ## [15.0.0] - 2026-12-04
 
 ### Dependencies

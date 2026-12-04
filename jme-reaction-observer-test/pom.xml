@@ -77,13 +77,19 @@
             <version>13.1.0-feature-JEAP-7482-JEAP-7483-reaction-observer-mcp-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
-        <!-- MCP client to call the tools of the Reaction Observer Service like an agent. The plain SDK: Spring AI would
-             bring Micrometer, and with it the Kafka metrics of jEAP Messaging, which need a meter registry -->
+        <!-- MCP client to call the tools of the Reaction Observer Service like an agent: only the MCP SDK Spring AI
+             brings, in the version the jEAP parent manages. spring-ai-model would bring Micrometer, and with it the
+             Kafka metrics of jEAP Messaging, which need a meter registry -->
         <dependency>
-            <groupId>io.modelcontextprotocol.sdk</groupId>
-            <artifactId>mcp</artifactId>
-            <version>${mcp-sdk.version}</version>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-mcp</artifactId>
             <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.springframework.ai</groupId>
+                    <artifactId>spring-ai-model</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
     </dependencies>
 </project>

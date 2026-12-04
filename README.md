@@ -12,7 +12,8 @@ observed system behaviour.
 It contains the following modules:
 
 * **jme-reaction-observer-service**: An instance of the Reaction Observer Service, built on top of
-  [jeap-reaction-observer-service-instance](https://github.com/jeap-admin-ch/jeap-reaction-observer-service).
+  [jeap-reaction-observer-service-instance](https://github.com/jeap-admin-ch/jeap-reaction-observer-service),
+  with its optional MCP server for AI agents (see [MCP server](#mcp-server)).
 * **jme-reaction-observer-auth-scs**: An instance of the
   [jEAP OAuth mock server](https://github.com/jeap-admin-ch/jeap-oauth-mock-server), issuing the tokens the
   REST API of the service is called with.
@@ -105,6 +106,8 @@ TOKEN=$(curl -s -X POST http://localhost:8180/jme-reaction-observer-auth-scs/oau
   | jq -r .access_token)
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/jme-reaction-observer-service/api/systems/names
 ```
+
+The MCP server is the exception: its endpoint is open to every caller, see [MCP server](#mcp-server).
 
 ## Demo system
 
@@ -266,6 +269,51 @@ The Swagger UI of the Reaction Observer Service lists the API v2 in a group of i
 The version of the Reaction Observer Library is managed by the jEAP parent. To lift a single service to
 another version, set the property `jeap-reaction-observer.version` in the POM of that service.
 
+## MCP server
+
+The service includes the optional MCP server of the Reaction Observer Service, so that an AI agent can ask it how
+the components of a stage are connected and how often their reactions occur. It is added as one dependency in the
+[POM of the service](jme-reaction-observer-service/pom.xml) (`jeap-reaction-observer-mcp`, the version comes with the
+instance parent) and needs two properties in its
+[`application.yml`](jme-reaction-observer-service/src/main/resources/application.yml):
+
+* `jeap.reaction.observer.mcp.stage`: the stage the instance observes, here `local`. The count tools answer for
+  this stage only, so that an agent never takes the numbers of one stage for those of another.
+* `jeap.mcp.security.resource-uri`: the URL MCP clients connect to, including the context path.
+
+The tools are open to every caller: unlike the REST API, the MCP endpoint needs no token. With the service running
+(see [Start](#start)), connect an MCP client that speaks Streamable HTTP, e.g. Claude Code:
+
+```shell
+claude mcp add --transport http reaction-observer-local http://localhost:8080/jme-reaction-observer-service/mcp
+```
+
+| Tool                       | Answers                                                                                       |
+|----------------------------|-----------------------------------------------------------------------------------------------|
+| `get_observer_status`      | The components the observer knows, whether they are in the graph, and the windows of counts   |
+| `get_reaction_graph`       | The reactions of a system, a component or an interface                                        |
+| `find_interfaces`          | The events, commands and HTTP operations, with the components emitting and consuming them     |
+| `find_causes`              | What leads to an interface or a reaction, walking the chain backwards                         |
+| `find_reactions`           | What an interface or a reaction sets off, walking the chain forwards                          |
+| `get_reaction_frequencies` | The daily counts of reactions over aggregated days                                            |
+| `get_recent_counts`        | The counts of the last 48 hours in buckets of 5 minutes to 1 hour, including today's          |
+| `find_changes`             | The reactions that stopped, were replaced, are new or resumed since a day, e.g. a deployment  |
+
+After [running the demo](#running-the-demo), the agent can answer questions like these about the demo system:
+
+* What happens when an order is submitted to `jme-ros-order-service`? (`find_reactions` from the start endpoint
+  `jme-ros-order-service POST /api/orders`: the order check and, across the REST call, the credit reservation of the
+  partner service)
+* Where does a `JmeRosCreditReservedEvent` come from? (`find_causes`: back to the start endpoint, which no observed
+  component calls)
+* How many credit reservations were there in the last hour? (`get_recent_counts`, stage `local`)
+
+`get_reaction_frequencies` and `find_changes` work on the daily counts of days that are over, aggregated in the
+night. A fresh local instance has none: until the next night, the counts of the demo are in `get_recent_counts`,
+also after the aggregation of today has been triggered by hand. The tools, their
+parameters, results and errors are described in the
+[documentation of the MCP server](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/blob/master/docs/mcp.md).
+
 ## Profiles
 
 * **application-local**: Contains all configurations for running the application locally (local PostgreSQL and Kafka).
@@ -304,6 +352,7 @@ This will:
    in the API v1 and in the API v2. Then, with the identification period of the order service shortened to
    15 seconds, show that the order service identifies the reaction of its start endpoint again after one period:
    the test reads the topic `jme-reaction-identified` and sees a second report with a new idempotence id.
+   Finally, ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token.
 5. Stop all services and containers.
 
 Ensure Docker is running and ports 5433, 5434, 7781 and 9092 are available.

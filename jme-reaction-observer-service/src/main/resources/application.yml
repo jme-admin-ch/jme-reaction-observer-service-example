@@ -43,8 +43,16 @@ jeap:
         authorization-server:
           issuer: "http://localhost:8180/jme-reaction-observer-auth-scs"
           jwk-set-uri: "http://localhost:8180/jme-reaction-observer-auth-scs/.well-known/jwks.json"
+  mcp:
+    security:
+      # The URL MCP clients connect to, including the context path. The MCP endpoint needs no token: the module
+      # jeap-reaction-observer-mcp opens its tools to every caller, while the REST API keeps requiring its roles.
+      resource-uri: "http://localhost:8080/jme-reaction-observer-service/mcp"
   reaction:
     observer:
+      mcp:
+        # The stage this instance observes; the count tools of the MCP server only answer for this stage
+        stage: local
       service:
         # Rebuild the reaction graph every 10 seconds instead of once a day, so that tests and demos of the demo
         # system see the current graph without a restart

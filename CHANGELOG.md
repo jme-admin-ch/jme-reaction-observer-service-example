@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [15.1.0] - 2026-12-04
+
+### Added
+
+- The service includes the MCP server of the Reaction Observer Service, open to every caller, for the stage `local`.
+  The README describes how to connect an agent, and the integration tests ask it about the demo system with each of
+  its tools.
+
+### Dependencies
+- **ch.admin.bit.jeap:jeap-reaction-observer-service-instance**: 13.0.0 → 13.1.0 (minor)
+- **ch.admin.bit.jeap:jeap-reaction-observer-mcp**: added
+- **ch.admin.bit.jeap:jeap-reaction-observer-service-test**: 13.0.0 → 13.1.0 (minor)
+- **io.modelcontextprotocol.sdk:mcp**: 2.2.0 added as test dependency, the MCP client of the integration tests
 ## [15.0.0] - 2026-12-04
 
 ### Dependencies

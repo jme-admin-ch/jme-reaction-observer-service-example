@@ -17,6 +17,8 @@ import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -132,6 +134,12 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     private static final String ORDER_CHECK_MESSAGES_ONLY = reaction(ORDER_SUBMITTED, ORDER_CHECKED);
     private static final String CREDIT_RESERVATION_MESSAGES_ONLY = reaction(null, CREDIT_RESERVED);
 
+    // The stage of the Reaction Observer Service (jeap.reaction.observer.mcp.stage in its application.yml), which the
+    // count tools of its MCP server require
+    private static final String MCP_STAGE = "local";
+    // The credit reservations of all tests that succeed: four of the first test, two of the second
+    private static final long CREDIT_RESERVATIONS = 6;
+
     // How long an event that must not arrive is waited for
     private static final Duration NO_EVENT_HOLD_TIME = Duration.ofSeconds(10);
 
@@ -162,7 +170,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         startService(ROS, ROS_BASE_URL, Map.of(
                 SERVER_PORT, port(1),
                 "jeap.security.oauth2.resourceserver.authorization-server.issuer", AUTH_BASE_URL,
-                "jeap.security.oauth2.resourceserver.authorization-server.jwk-set-uri", AUTH_BASE_URL + "/.well-known/jwks.json"));
+                "jeap.security.oauth2.resourceserver.authorization-server.jwk-set-uri", AUTH_BASE_URL + "/.well-known/jwks.json",
+                // the URL MCP clients connect to, which contains the port
+                "jeap.mcp.security.resource-uri", ROS_BASE_URL + "/mcp"));
         startService(HEADER_ONLY, HEADER_ONLY_BASE_URL, Map.of(
                 SERVER_PORT, port(4)));
         startService(NO_MESSAGING, NO_MESSAGING_BASE_URL, Map.of(
@@ -315,6 +325,82 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                     assertThat(report.reactionId()).isEqualTo(first.reactionId());
                     assertThat(report.periodStart()).isGreaterThan(first.periodStart());
                 }));
+    }
+
+    /**
+     * Asks the MCP server of the Reaction Observer Service about the demo system, with each of its tools, the way an
+     * agent connected without a token does. It runs after the other tests, when the demo system has been observed
+     * and aggregated: the graph tools see the same reactions as the REST API, the count tools see the orders of
+     * today in the raw counts, and no daily counts yet, because no day is over. The counts are upper bounds for the
+     * reasons given in
+     * {@link #assertFailedAndRejectedExecutionsAreNotCounted()}.
+     */
+    @Test
+    @Order(3)
+    void mcpServerAnswersAboutTheDemoSystem() {
+        try (ReactionObserverMcp mcp = ReactionObserverMcp.connect(ROS_HOST_URL, "/" + ROS + "/mcp")) {
+            assertThat(mcp.toolNames()).containsExactlyInAnyOrder("get_observer_status", "get_reaction_graph",
+                    "find_interfaces", "find_causes", "find_reactions", "get_reaction_frequencies",
+                    "get_recent_counts", "find_changes");
+
+            // the observer knows the two services of the demo system that report their reactions, and serves its stage
+            JsonPath status = mcp.call("get_observer_status", Map.of());
+            assertThat(status.getString("source.stage")).isEqualToIgnoringCase(MCP_STAGE);
+            assertThat(status.getList("components.findAll { it.inGraph }.name", String.class))
+                    .contains(ORDER_SERVICE, PARTNER_SERVICE);
+
+            // the graph of the order service has the reactions the REST API shows
+            JsonPath graph = mcp.call("get_reaction_graph", Map.of("component", ORDER_SERVICE));
+            assertThat(ReactionObserverMcp.reactions(graph, "reactions")).containsExactlyInAnyOrder(
+                    ORDER_SUBMISSION, ORDER_CHECK, ORDER_CHECK_WITH_RATING);
+
+            // the credit reservation is called by the order service and provided by the partner service
+            JsonPath reservations = mcp.call("find_interfaces",
+                    Map.of("query", "credit-reservations", "interfaceType", "http_request"));
+            assertThat(reservations.getString("interfaces[0].anInterface.fqn")).isEqualTo(CREDIT_RESERVATION_OPERATION);
+            assertThat(reservations.getList("interfaces[0].emittingComponents", String.class))
+                    .containsExactly(ORDER_SERVICE);
+            assertThat(reservations.getList("interfaces[0].consumingComponents", String.class))
+                    .containsExactly(PARTNER_SERVICE);
+
+            // the cause of a credit reserved event leads back along the chain to the start endpoint of the order
+            // service, which no observed component calls
+            JsonPath causes = mcp.call("find_causes", Map.of("interfaceRef", CREDIT_RESERVED, "depth", 5));
+            Map<String, String> causeNames = ReactionObserverMcp.interfaceNames(causes);
+            List<Map<String, Object>> causeSteps = causes.getList("steps");
+            assertThat(causeSteps).extracting(step -> causeNames.get((String) step.get("anInterface")))
+                    .containsExactly(CREDIT_RESERVED, CREDIT_RESERVATION_OPERATION, ORDER_SUBMITTED, ORDER_ENDPOINT);
+            assertThat(causeSteps.getLast().get("deadEnd")).isEqualTo("NO_PRODUCER_OBSERVED");
+
+            // an order sets off the reactions of both services, and ends in events no observed component consumes
+            JsonPath effects = mcp.call("find_reactions", Map.of("interfaceRef", ORDER_ENDPOINT, "depth", 5));
+            Map<String, String> effectNames = ReactionObserverMcp.interfaceNames(effects);
+            assertThat(effects.getList("steps.reaction.component", String.class))
+                    .contains(ORDER_SERVICE, PARTNER_SERVICE);
+            assertThat(effects.getList("deadEnds.anInterface", String.class)).extracting(effectNames::get)
+                    .contains(ORDER_CHECKED, CREDIT_RESERVED);
+
+            // the credit reservations of the partner service as reported within the last hour, summed up for the
+            // component
+            String anHourAgo = OffsetDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS).toString();
+            JsonPath recent = mcp.call("get_recent_counts", Map.of("stage", MCP_STAGE, "from", anHourAgo,
+                    "bucket", "1h", "groupBy", "COMPONENT", "component", PARTNER_SERVICE));
+            assertThat(recent.getList("entries.key", String.class)).containsExactly(PARTNER_SERVICE);
+            assertThat(recent.getLong("entries[0].total")).isPositive().isLessThanOrEqualTo(CREDIT_RESERVATIONS);
+
+            // the daily counts are those of days that are over: a fresh observer has none, although the tests have
+            // aggregated today
+            String today = LocalDate.now().toString();
+            assertThat(mcp.errorCode("get_reaction_frequencies", Map.of("stage", MCP_STAGE,
+                    "from", today, "to", today, "aggregation", "SUM", "component", PARTNER_SERVICE)))
+                    .isEqualTo("WINDOW_NOT_AVAILABLE");
+            assertThat(mcp.errorCode("find_changes", Map.of("stage", MCP_STAGE, "since", today)))
+                    .isEqualTo("WINDOW_NOT_AVAILABLE");
+            // and the count tools answer for the stage of the observer only
+            assertThat(mcp.errorCode("get_recent_counts",
+                    Map.of("stage", "prod", "from", anHourAgo, "component", PARTNER_SERVICE)))
+                    .isEqualTo("STAGE_NOT_SERVED");
+        }
     }
 
     /**

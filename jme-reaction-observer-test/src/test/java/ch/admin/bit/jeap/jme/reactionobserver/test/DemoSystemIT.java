@@ -383,23 +383,21 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
             // the credit reservations of the partner service as reported within the last hour, summed up for the
             // component
             String anHourAgo = OffsetDateTime.now().minusHours(1).truncatedTo(ChronoUnit.SECONDS).toString();
-            JsonPath recent = mcp.call("get_recent_counts", Map.of("stage", MCP_STAGE, "from", anHourAgo,
+            JsonPath recent = mcp.call("get_recent_counts", Map.of("from", anHourAgo,
                     "bucket", "1h", "groupBy", "COMPONENT", "component", PARTNER_SERVICE));
             assertThat(recent.getList("entries.key", String.class)).containsExactly(PARTNER_SERVICE);
             assertThat(recent.getLong("entries[0].total")).isPositive().isLessThanOrEqualTo(CREDIT_RESERVATIONS);
+            // the count tools take no stage: they answer for the stage of the observer
+            assertThat(recent.getString("source.stage")).isEqualToIgnoringCase(MCP_STAGE);
 
             // the daily counts are those of days that are over: a fresh observer has none, although the tests have
             // aggregated today
             String today = LocalDate.now().toString();
-            assertThat(mcp.errorCode("get_reaction_frequencies", Map.of("stage", MCP_STAGE,
+            assertThat(mcp.errorCode("get_reaction_frequencies", Map.of(
                     "from", today, "to", today, "aggregation", "SUM", "component", PARTNER_SERVICE)))
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
-            assertThat(mcp.errorCode("find_changes", Map.of("stage", MCP_STAGE, "since", today)))
+            assertThat(mcp.errorCode("find_changes", Map.of("since", today)))
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
-            // and the count tools answer for the stage of the observer only
-            assertThat(mcp.errorCode("get_recent_counts",
-                    Map.of("stage", "prod", "from", anHourAgo, "component", PARTNER_SERVICE)))
-                    .isEqualTo("STAGE_NOT_SERVED");
         }
     }
 

@@ -7,6 +7,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [18.0.0] - 2026-12-17
 
+### Changed
+- The partner service creates the table `deferred_message_header`, which the transactional outbox (jeap-messaging-outbox 19.0.0) requires.
+
 ### Dependencies
 - **ch.admin.bit.jeap:jeap-spring-boot-parent**: 42.8.1 → 43.1.0 (major)
 - **ch.admin.bit.jeap:jeap-reaction-observer-service-instance**: 13.9.0 → 14.1.0 (major)

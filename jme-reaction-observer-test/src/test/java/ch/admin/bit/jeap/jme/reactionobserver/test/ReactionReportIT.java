@@ -26,7 +26,7 @@ import static org.awaitility.Awaitility.await;
 
 /**
  * Starts the real, packaged jme-reaction-observer-service and reports reactions to its HTTP input
- * ({@code PUT /api/reaction-reports/{reportId}}), as a service without jEAP Messaging does, with a token of the
+ * ({@code PUT /ingestion-api/reaction-reports/{reportId}}), as a service without jEAP Messaging does, with a token of the
  * reporting client of the OAuth mock server (role {@code jme_@reactions_#report}). Verifies that the reported
  * reactions are served by the REST API and the MCP server like reactions reported as events, and what a reporter
  * gets back when the service refuses a report.
@@ -181,10 +181,10 @@ class ReactionReportIT extends BootServiceSpringIntegrationTestBase {
     }
 
     @Test
-    void httpInputIsDocumentedInAnOpenApiGroupOfItsOwn() {
-        // when: the OpenAPI document of the group of the HTTP input is fetched, as the Swagger UI of the service does
+    void ingestionApiIsDocumentedInAnOpenApiGroupOfItsOwn() {
+        // when: the OpenAPI document of the ingestion API is fetched, as the Swagger UI of the service does
         JsonPath openApi = given().baseUri(BASE_URL)
-                .when().get("/api-docs/reaction-observer-service-reaction-reports")
+                .when().get("/api-docs/reaction-observer-service-ingestion-api")
                 .then().statusCode(200)
                 .extract().jsonPath();
 
@@ -192,7 +192,7 @@ class ReactionReportIT extends BootServiceSpringIntegrationTestBase {
         assertThat(openApi.getString("info.version")).isEqualTo("1.0.0");
         assertThat(openApi.<String, Object>getMap("paths")).containsOnlyKeys(ReactionReports.PATH);
         assertThat(openApi.getString("paths.'" + ReactionReports.PATH + "'.put.operationId")).isNotBlank();
-        assertThat(openApi.<String, Object>getMap("components.schemas")).containsKey("ReactionReportV1");
+        assertThat(openApi.<String, Object>getMap("components.schemas")).containsKey("ReactionReport");
     }
 
     private List<String> getComponentNames() {

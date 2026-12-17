@@ -18,7 +18,7 @@ import static io.restassured.RestAssured.given;
 
 /**
  * Reaction reports as a service without jEAP Messaging sends them to the HTTP input of the Reaction Observer Service
- * ({@code PUT /api/reaction-reports/{reportId}}): the counts of one interval, each with the definition of its
+ * ({@code PUT /ingestion-api/reaction-reports/{reportId}}): the counts of one interval, each with the definition of its
  * reaction where the reaction is reported for the first time. The report id is in the path, a UUID version 7 the
  * reporter generates for each interval and keeps for every repetition of its report.
  * <p>
@@ -29,7 +29,7 @@ import static io.restassured.RestAssured.given;
  */
 final class ReactionReports {
 
-    static final String PATH = "/api/reaction-reports/{reportId}";
+    static final String PATH = "/ingestion-api/reaction-reports/{reportId}";
     static final int SCHEMA_VERSION = 1;
 
     private ReactionReports() {

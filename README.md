@@ -113,8 +113,8 @@ The MCP server is the exception: its endpoint is open to every caller, see [MCP 
 
 ### Reporting reactions over HTTP
 
-Services without jEAP Messaging report their reactions to the HTTP input of the service,
-`PUT /api/reaction-reports/{reportId}`, instead of publishing the two events on Kafka. A report carries the
+Services without jEAP Messaging report their reactions to the ingestion API of the service,
+`PUT /ingestion-api/reaction-reports/{reportId}`, instead of publishing the two events on Kafka. A report carries the
 counts of one interval, each with the definition of its reaction where the service reports the reaction for the
 first time (see
 [Reaction reports over HTTP](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/blob/master/docs/reaction-reports.md)).
@@ -128,7 +128,7 @@ REPORT_TOKEN=$(curl -s -X POST http://localhost:8180/jme-reaction-observer-auth-
   | jq -r .access_token)
 REPORT_ID=$(uuidgen --time-v7)
 curl -i -X PUT -H "Authorization: Bearer $REPORT_TOKEN" -H 'Content-Type: application/json' \
-  http://localhost:8080/jme-reaction-observer-service/api/reaction-reports/$REPORT_ID -d @- <<REPORT
+  http://localhost:8080/jme-reaction-observer-service/ingestion-api/reaction-reports/$REPORT_ID -d @- <<REPORT
 {
   "schemaVersion": 1,
   "system": "jme",
@@ -150,8 +150,8 @@ REPORT
 ```
 
 The service answers `204`; repeating the report under the same id does not count it again, and another report
-under that id is answered `409`. The input is documented in the Swagger UI, in the group
-`reaction-observer-service-reaction-reports`.
+under that id is answered `409`. The ingestion API is documented in the Swagger UI, in the group
+`reaction-observer-service-ingestion-api`.
 
 ### Running without Kafka
 
@@ -414,8 +414,8 @@ This will:
    (JEAP-7835) and the price service reports itself.
 5. `ReactionReportIT`: post reaction reports to the HTTP input with the token of the reporting client and verify
    them through the REST API and the MCP server: a reported reaction is served like one reported as events, a
-   repeated report counts once, and a report without a token, with the role read or write only, or of an unknown
-   format version is refused.
+   repeated report counts once, and a report without a token, with the role read or write only, with a report id
+   other than a UUID version 7 or of an unknown format version is refused, as is another report under a stored id.
 6. `ReactionObserverWithoutKafkaIT`: start the service with its Kafka input switched off
    (`jeap.reaction.observer.service.kafka.enabled=false`) but its Kafka settings in place: it is healthy without a
    Kafka component, has no consumer on the broker and stores no event published there, and serves the reactions

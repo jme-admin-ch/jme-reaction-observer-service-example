@@ -9,7 +9,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 - Use jEAP Reaction Observer Service 15.0.0: the HTTP input of reaction reports
-  (`PUT /api/reaction-reports/{reportId}`), the operation without Kafka and a default connection pool of 30.
+  (`PUT /ingestion-api/reaction-reports/{reportId}`), the operation without Kafka and a default connection pool of 30.
 
 ### Added
 - The client `jme-ros-no-messaging` of the OAuth mock server with the role `jme_@reactions_#report`.

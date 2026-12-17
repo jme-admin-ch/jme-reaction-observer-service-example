@@ -92,7 +92,9 @@ The REST API accepts OAuth2 bearer tokens only, and the Reaction Observer Servic
 an authorization server and a system name. This example points
 `jeap.security.oauth2.resourceserver.authorization-server` at the OAuth mock server of the module
 `jme-reaction-observer-auth-scs` on `localhost:8180`. A token is authorized by the semantic role
-`jme_@reactions_#read` (read endpoints) or `jme_@reactions_#write` (manual aggregation).
+`jme_@reactions_#read` (read endpoints), `jme_@reactions_#write` (manual aggregation) or `jme_@reactions_#report`
+(the [HTTP input of reaction reports](#reporting-reactions-over-http); the mock has the client
+`jme-ros-no-messaging` for it).
 
 The mock server only has to run when you call the API: its JWKS is only fetched once a request actually
 carries a bearer token. Start it and fetch a token of one of the clients configured in
@@ -108,6 +110,57 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/jme-reaction-observ
 ```
 
 The MCP server is the exception: its endpoint is open to every caller, see [MCP server](#mcp-server).
+
+### Reporting reactions over HTTP
+
+Services without jEAP Messaging report their reactions to the HTTP input of the service,
+`POST /api/ingestion/v1/reaction-reports`, instead of publishing the two events on Kafka. A report carries the
+counts of one interval, each with the definition of its reaction where the service reports the reaction for the
+first time (see
+[Reaction reports over HTTP](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/blob/master/docs/reaction-reports.md)).
+The Reaction Observer Library cannot report over HTTP yet (JEAP-7835); until then, a report can be posted by hand,
+e.g. the reaction of the price service:
+
+```shell
+REPORT_TOKEN=$(curl -s -X POST http://localhost:8180/jme-reaction-observer-auth-scs/oauth2/token \
+  -d grant_type=client_credentials -d client_id=jme-ros-no-messaging -d client_secret=secret \
+  | jq -r .access_token)
+curl -i -H "Authorization: Bearer $REPORT_TOKEN" -H 'Content-Type: application/json' \
+  http://localhost:8080/jme-reaction-observer-service/api/ingestion/v1/reaction-reports -d @- <<REPORT
+{
+  "schemaVersion": 1,
+  "system": "jme",
+  "component": "jme-ros-no-messaging",
+  "reportId": "$(uuidgen)",
+  "timeframe": { "start": "$(date -Iseconds -d '-5 min')", "end": "$(date -Iseconds)" },
+  "entries": [ {
+    "reactionId": "http_request:jme-ros-no-messaging GET /api/prices/{}",
+    "count": 3,
+    "reactionModelVersion": 2,
+    "definition": {
+      "trigger": { "id": "http_request:jme-ros-no-messaging GET /api/prices/{}", "type": "http_request",
+                   "fqn": "jme-ros-no-messaging GET /api/prices/{}", "props": {} },
+      "actions": [ { "id": "http_request:jme-ros-header-only GET /api/products/{}", "type": "http_request",
+                     "fqn": "jme-ros-header-only GET /api/products/{}", "props": {} } ]
+    }
+  } ]
+}
+REPORT
+```
+
+The service answers `204`; repeating the report with the same `reportId` does not count it again. The input is
+documented in the Swagger UI, in the group `reaction-observer-service-ingestion-v1`.
+
+### Running without Kafka
+
+An instance whose services all report over HTTP needs no Kafka. Start the databases only, and the service with its
+Kafka input switched off; the Kafka settings of the profile are then ignored:
+
+```shell
+docker-compose -f docker/docker-compose-db-only.yml up
+./mvnw --projects jme-reaction-observer-service spring-boot:run -Dspring-boot.run.profiles=local \
+  -Dspring-boot.run.arguments=--jeap.reaction.observer.service.kafka.enabled=false
+```
 
 ## Demo system
 
@@ -167,7 +220,8 @@ observed as triggers, and its outgoing REST calls as actions. The Reaction Obser
   → `JmeRosCreditReservedEvent`.
 * `jme-ros-header-only`, `jme-ros-no-messaging` and `jme-ros-external` report no reactions of their own. They
   appear as the providers of the HTTP operations the order service calls. The call of the price service to the
-  product catalog is not seen: the price service does not have the library.
+  product catalog is not seen: the price service does not have the library. Once the library reports over HTTP
+  (JEAP-7835), the price service will report it; `DemoSystemIT` simulates that until then.
 
 A request counts as a reaction if it has been handled successfully: always with a status below 400, with a status
 of 400 to 499 only if it caused at least one action (a message or a call), never with a status of 500 or above.
@@ -324,8 +378,8 @@ The `jme-reaction-observer-test` module contains end-to-end integration tests th
 against real infrastructure: it starts the docker-compose infrastructure (PostgreSQL and Kafka), starts the
 packaged `jme-reaction-observer-service` as a real process, publishes real `ReactionIdentifiedEvent` /
 `ReactionsObservedEvent` messages on Kafka - exactly as the jEAP Reaction Observer Library would from
-another service - and verifies the data through the service's own REST API, with tokens of the OAuth mock
-server in `jme-reaction-observer-auth-scs`.
+another service - or posts reaction reports to its HTTP input, and verifies the data through the service's own
+REST API, with tokens of the OAuth mock server in `jme-reaction-observer-auth-scs`.
 
 ### Running locally
 
@@ -352,8 +406,19 @@ This will:
    in the API v1 and in the API v2. Then, with the identification period of the order service shortened to
    15 seconds, show that the order service identifies the reaction of its start endpoint again after one period:
    the test reads the topic `jme-reaction-identified` and sees a second report with a new idempotence id.
-   Finally, ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token.
-5. Stop all services and containers.
+   Then ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token.
+   Finally, simulate the price service reporting its reaction over HTTP and show that the chain of an order then
+   continues into the price service. This simulation will be removed again once the library reports over HTTP
+   (JEAP-7835) and the price service reports itself.
+5. `ReactionReportIT`: post reaction reports to the HTTP input with the token of the reporting client and verify
+   them through the REST API and the MCP server: a reported reaction is served like one reported as events, a
+   repeated report counts once, and a report without a token, with the role read or write only, or of an unknown
+   format version is refused.
+6. `ReactionObserverWithoutKafkaIT`: start the service with its Kafka input switched off
+   (`jeap.reaction.observer.service.kafka.enabled=false`) but its Kafka settings in place: it is healthy without a
+   Kafka component, has no consumer on the broker and stores no event published there, and serves the reactions
+   reported over HTTP.
+7. Stop all services and containers.
 
 Ensure Docker is running and ports 5433, 5434, 7781 and 9092 are available.
 

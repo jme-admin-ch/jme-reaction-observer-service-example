@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,7 +26,7 @@ import static org.awaitility.Awaitility.await;
 
 /**
  * Starts the real, packaged jme-reaction-observer-service and reports reactions to its HTTP input
- * ({@code POST /api/ingestion/v1/reaction-reports}), as a service without jEAP Messaging does, with a token of the
+ * ({@code PUT /api/reaction-reports/{reportId}}), as a service without jEAP Messaging does, with a token of the
  * reporting client of the OAuth mock server (role {@code jme_@reactions_#report}). Verifies that the reported
  * reactions are served by the REST API and the MCP server like reactions reported as events, and what a reporter
  * gets back when the service refuses a report.
@@ -88,7 +89,7 @@ class ReactionReportIT extends BootServiceSpringIntegrationTestBase {
         Instant start = end.minusSeconds(300);
 
         // when: the reaction is reported over HTTP, counted three times and with its definition
-        ReactionReports.post(BASE_URL, ReactionReports.report(system, component, start, end,
+        ReactionReports.put(BASE_URL, ReactionReports.report(system, component, start, end,
                         List.of(ReactionReports.entry(reaction, 3, REACTION_MODEL_VERSION_WITH_HTTP))), reportToken)
                 .then().statusCode(204);
 
@@ -120,16 +121,16 @@ class ReactionReportIT extends BootServiceSpringIntegrationTestBase {
                 List.of(TestObservation.ofCommand("MyCommand")),
                 "reaction-" + UUID.randomUUID());
         Instant now = Instant.now();
-        ReactionReports.post(BASE_URL, ReactionReports.report(system, component, now.minusSeconds(600), now.minusSeconds(300),
+        ReactionReports.put(BASE_URL, ReactionReports.report(system, component, now.minusSeconds(600), now.minusSeconds(300),
                         List.of(ReactionReports.entry(reaction, 2, REACTION_MODEL_VERSION_WITH_HTTP))), reportToken)
                 .then().statusCode(204);
 
         // when: the next interval counts the known reaction five times, without its definition, and the reporter
         // repeats that report, e.g. because it did not get the answer to the first attempt
-        Map<String, Object> nextInterval = ReactionReports.report(system, component, now.minusSeconds(300), now,
+        ReactionReports.Report nextInterval = ReactionReports.report(system, component, now.minusSeconds(300), now,
                 List.of(ReactionReports.countOnly(reaction.id(), 5, REACTION_MODEL_VERSION_WITH_HTTP)));
-        ReactionReports.post(BASE_URL, nextInterval, reportToken).then().statusCode(204);
-        ReactionReports.post(BASE_URL, nextInterval, reportToken).then().statusCode(204);
+        ReactionReports.put(BASE_URL, nextInterval, reportToken).then().statusCode(204);
+        ReactionReports.put(BASE_URL, nextInterval, reportToken).then().statusCode(204);
 
         // then: the counts of today are those of both intervals, the repeated report counted once
         try (ReactionObserverMcp mcp = ReactionObserverMcp.connect(HOST_URL, "/" + SERVICE + "/mcp")) {
@@ -144,37 +145,53 @@ class ReactionReportIT extends BootServiceSpringIntegrationTestBase {
     @Test
     void reporterLearnsWhyAReportIsRefused() {
         Instant now = Instant.now();
-        Map<String, Object> report = ReactionReports.report("jme-http-example", "jme-http-reporting-service",
+        ReactionReports.Report report = ReactionReports.report("jme-http-example", "jme-http-reporting-service",
                 now.minusSeconds(300), now, List.of());
 
         // without a token: unauthenticated
-        Response withoutToken = ReactionReports.post(BASE_URL, report, null);
+        Response withoutToken = ReactionReports.put(BASE_URL, report, null);
         withoutToken.then().statusCode(401);
         assertThat(withoutToken.header("WWW-Authenticate")).contains("Bearer");
 
         // the roles to read the graph and to aggregate do not allow reporting
-        ReactionReports.post(BASE_URL, report, readToken).then().statusCode(403);
-        ReactionReports.post(BASE_URL, report, writeToken).then().statusCode(403);
+        ReactionReports.put(BASE_URL, report, readToken).then().statusCode(403);
+        ReactionReports.put(BASE_URL, report, writeToken).then().statusCode(403);
 
-        // a report of a version of the format the service does not know is rejected as a whole, with a problem
-        // detail; repeating it would not help
-        report.put("schemaVersion", ReactionReports.SCHEMA_VERSION + 1);
-        Response unknownVersion = ReactionReports.post(BASE_URL, report, reportToken);
-        unknownVersion.then().statusCode(400).contentType("application/problem+json");
-        assertThat(unknownVersion.jsonPath().getString("detail")).contains("schemaVersion");
+        // a report id that is not a UUID version 7 is rejected, with a problem detail and the trace id of the request
+        Response randomUuid = ReactionReports.put(BASE_URL,
+                new ReactionReports.Report(UUID.randomUUID().toString(), report.body()), reportToken);
+        randomUuid.then().statusCode(400).contentType("application/problem+json");
+        assertThat(randomUuid.jsonPath().getString("detail")).contains("reportId");
+        assertThat(randomUuid.jsonPath().getString("traceId")).matches("[0-9a-f]{32}");
+
+        // a report of a version of the format the service does not know is rejected as a whole; repeating it would
+        // not help
+        ReactionReports.Report unknownVersion = new ReactionReports.Report(report.id(), new HashMap<>(report.body()));
+        unknownVersion.body().put("schemaVersion", ReactionReports.SCHEMA_VERSION + 1);
+        Response unknownVersionAnswer = ReactionReports.put(BASE_URL, unknownVersion, reportToken);
+        unknownVersionAnswer.then().statusCode(400).contentType("application/problem+json");
+        assertThat(unknownVersionAnswer.jsonPath().getString("detail")).contains("schemaVersion");
+
+        // another report under the id of a stored one is a conflict: the reporter generated an id twice
+        ReactionReports.put(BASE_URL, report, reportToken).then().statusCode(204);
+        ReactionReports.Report otherContent = new ReactionReports.Report(report.id(), new HashMap<>(report.body()));
+        otherContent.body().put("component", "jme-http-other-service");
+        ReactionReports.put(BASE_URL, otherContent, reportToken).then().statusCode(409)
+                .contentType("application/problem+json");
     }
 
     @Test
     void httpInputIsDocumentedInAnOpenApiGroupOfItsOwn() {
         // when: the OpenAPI document of the group of the HTTP input is fetched, as the Swagger UI of the service does
         JsonPath openApi = given().baseUri(BASE_URL)
-                .when().get("/api-docs/reaction-observer-service-ingestion-v1")
+                .when().get("/api-docs/reaction-observer-service-reaction-reports")
                 .then().statusCode(200)
                 .extract().jsonPath();
 
         // then: it documents the input of reports with its schema, and nothing else
         assertThat(openApi.getString("info.version")).isEqualTo("1.0.0");
         assertThat(openApi.<String, Object>getMap("paths")).containsOnlyKeys(ReactionReports.PATH);
+        assertThat(openApi.getString("paths.'" + ReactionReports.PATH + "'.put.operationId")).isNotBlank();
         assertThat(openApi.<String, Object>getMap("components.schemas")).containsKey("ReactionReportV1");
     }
 

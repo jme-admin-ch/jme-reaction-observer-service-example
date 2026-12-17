@@ -438,7 +438,7 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         // when: they are reported over HTTP in the name of the price service, with the definition of its reaction
         Instant end = Instant.now();
         String reportToken = fetchAccessToken(AUTH_BASE_URL, NO_MESSAGING, "secret");
-        ReactionReports.post(ROS_BASE_URL, ReactionReports.report("jme", NO_MESSAGING, end.minusSeconds(300), end,
+        ReactionReports.put(ROS_BASE_URL, ReactionReports.report("jme", NO_MESSAGING, end.minusSeconds(300), end,
                         List.of(ReactionReports.entry(priceCheck, priceRequests, DEMO_REACTION_MODEL_VERSION))),
                         reportToken)
                 .then().statusCode(204);

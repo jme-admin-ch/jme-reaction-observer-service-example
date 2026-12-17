@@ -134,7 +134,7 @@ class ReactionObserverWithoutKafkaIT extends BootServiceSpringIntegrationTestBas
         Instant start = end.minusSeconds(300);
 
         // when: it is reported over HTTP
-        ReactionReports.post(BASE_URL, ReactionReports.report(system, component, start, end,
+        ReactionReports.put(BASE_URL, ReactionReports.report(system, component, start, end,
                         List.of(ReactionReports.entry(reaction, 4, REACTION_MODEL_VERSION_WITH_HTTP))), reportToken)
                 .then().statusCode(204);
 

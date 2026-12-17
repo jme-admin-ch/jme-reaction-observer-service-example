@@ -114,24 +114,25 @@ The MCP server is the exception: its endpoint is open to every caller, see [MCP 
 ### Reporting reactions over HTTP
 
 Services without jEAP Messaging report their reactions to the HTTP input of the service,
-`POST /api/ingestion/v1/reaction-reports`, instead of publishing the two events on Kafka. A report carries the
+`PUT /api/reaction-reports/{reportId}`, instead of publishing the two events on Kafka. A report carries the
 counts of one interval, each with the definition of its reaction where the service reports the reaction for the
 first time (see
 [Reaction reports over HTTP](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/blob/master/docs/reaction-reports.md)).
-The Reaction Observer Library cannot report over HTTP yet (JEAP-7835); until then, a report can be posted by hand,
-e.g. the reaction of the price service:
+The report id is a UUID version 7, a new one for each interval, kept for every repetition of its report. The
+Reaction Observer Library cannot report over HTTP yet (JEAP-7835); until then, a report can be sent by hand, e.g.
+the reaction of the price service (`uuidgen --time-v7` needs util-linux 2.41 or newer):
 
 ```shell
 REPORT_TOKEN=$(curl -s -X POST http://localhost:8180/jme-reaction-observer-auth-scs/oauth2/token \
   -d grant_type=client_credentials -d client_id=jme-ros-no-messaging -d client_secret=secret \
   | jq -r .access_token)
-curl -i -H "Authorization: Bearer $REPORT_TOKEN" -H 'Content-Type: application/json' \
-  http://localhost:8080/jme-reaction-observer-service/api/ingestion/v1/reaction-reports -d @- <<REPORT
+REPORT_ID=$(uuidgen --time-v7)
+curl -i -X PUT -H "Authorization: Bearer $REPORT_TOKEN" -H 'Content-Type: application/json' \
+  http://localhost:8080/jme-reaction-observer-service/api/reaction-reports/$REPORT_ID -d @- <<REPORT
 {
   "schemaVersion": 1,
   "system": "jme",
   "component": "jme-ros-no-messaging",
-  "reportId": "$(uuidgen)",
   "timeframe": { "start": "$(date -Iseconds -d '-5 min')", "end": "$(date -Iseconds)" },
   "entries": [ {
     "reactionId": "http_request:jme-ros-no-messaging GET /api/prices/{}",
@@ -148,8 +149,9 @@ curl -i -H "Authorization: Bearer $REPORT_TOKEN" -H 'Content-Type: application/j
 REPORT
 ```
 
-The service answers `204`; repeating the report with the same `reportId` does not count it again. The input is
-documented in the Swagger UI, in the group `reaction-observer-service-ingestion-v1`.
+The service answers `204`; repeating the report under the same id does not count it again, and another report
+under that id is answered `409`. The input is documented in the Swagger UI, in the group
+`reaction-observer-service-reaction-reports`.
 
 ### Running without Kafka
 

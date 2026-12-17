@@ -12,13 +12,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 import static io.restassured.RestAssured.given;
 
 /**
  * Reaction reports as a service without jEAP Messaging sends them to the HTTP input of the Reaction Observer Service
- * ({@code POST /api/ingestion/v1/reaction-reports}): the counts of one interval, each with the definition of its
- * reaction where the reaction is reported for the first time.
+ * ({@code PUT /api/reaction-reports/{reportId}}): the counts of one interval, each with the definition of its
+ * reaction where the reaction is reported for the first time. The report id is in the path, a UUID version 7 the
+ * reporter generates for each interval and keeps for every repetition of its report.
  * <p>
  * The tests post these reports themselves, as {@link ReactionObserverExampleIT} publishes the events itself: the
  * Reaction Observer Library cannot report over HTTP yet. {@code DemoSystemIT} also uses them to simulate the price
@@ -27,29 +29,47 @@ import static io.restassured.RestAssured.given;
  */
 final class ReactionReports {
 
-    static final String PATH = "/api/ingestion/v1/reaction-reports";
+    static final String PATH = "/api/reaction-reports/{reportId}";
     static final int SCHEMA_VERSION = 1;
 
     private ReactionReports() {
     }
 
     /**
-     * A report of one interval.
+     * A report: its id and its body. Sending the same report again is a repetition.
+     *
+     * @param id   the report id, a UUID version 7
+     * @param body the report as JSON
+     */
+    record Report(String id, Map<String, Object> body) {
+    }
+
+    /**
+     * A report of one interval, with a new id.
      *
      * @param entries the entries of the report, see {@link #entry(TestReaction, int, int)} and
      *                {@link #countOnly(String, int, int)}
      */
-    static Map<String, Object> report(String system, String component, Instant start, Instant end,
-                                      List<Map<String, Object>> entries) {
+    static Report report(String system, String component, Instant start, Instant end,
+                         List<Map<String, Object>> entries) {
         Map<String, Object> report = new LinkedHashMap<>();
         report.put("schemaVersion", SCHEMA_VERSION);
         report.put("system", system);
         report.put("component", component);
-        // a new id per interval; a reporter repeats a report with the same id
-        report.put("reportId", UUID.randomUUID().toString());
         report.put("timeframe", Map.of("start", offsetDateTime(start), "end", offsetDateTime(end)));
         report.put("entries", entries);
-        return report;
+        return new Report(newReportId(), report);
+    }
+
+    /**
+     * A new report id as a reporter generates it: a UUID version 7 (RFC 9562), the milliseconds since the epoch
+     * followed by random bits.
+     */
+    static String newReportId() {
+        ThreadLocalRandom random = ThreadLocalRandom.current();
+        long mostSignificant = (System.currentTimeMillis() << 16) | 0x7000L | (random.nextLong() & 0x0FFFL);
+        long leastSignificant = (random.nextLong() & 0x3FFFFFFFFFFFFFFFL) | 0x8000000000000000L;
+        return new UUID(mostSignificant, leastSignificant).toString();
     }
 
     /** An entry that counts a reaction and defines it, as when the reaction is reported for the first time. */
@@ -74,13 +94,13 @@ final class ReactionReports {
         return entry;
     }
 
-    /** Posts a report with a bearer token, or without any if the token is null. */
-    static Response post(String baseUrl, Map<String, Object> report, String token) {
-        var request = given().baseUri(baseUrl).contentType(ContentType.JSON).body(report);
+    /** Sends a report under its id with a bearer token, or without any if the token is null. */
+    static Response put(String baseUrl, Report report, String token) {
+        var request = given().baseUri(baseUrl).contentType(ContentType.JSON).body(report.body());
         if (token != null) {
             request.auth().oauth2(token);
         }
-        return request.when().post(PATH);
+        return request.when().put(PATH, report.id());
     }
 
     private static Map<String, Object> observation(TestObservation observation) {

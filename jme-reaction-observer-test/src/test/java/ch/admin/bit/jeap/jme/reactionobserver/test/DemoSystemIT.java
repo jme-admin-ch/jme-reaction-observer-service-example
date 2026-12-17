@@ -3,6 +3,8 @@ package ch.admin.bit.jeap.jme.reactionobserver.test;
 import ch.admin.bit.jeap.jme.reactionobserver.event.order.checked.JmeRosOrderCheckResult;
 import ch.admin.bit.jeap.jme.reactionobserver.test.ReactionIdentifications.Report;
 import ch.admin.bit.jeap.jme.test.BootServiceSpringIntegrationTestBase;
+import ch.admin.bit.jeap.reaction.observer.service.test.model.TestObservation;
+import ch.admin.bit.jeap.reaction.observer.service.test.model.TestReaction;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -67,6 +70,9 @@ import static org.awaitility.Awaitility.await;
  * A second test shows that the order service identifies its reactions again once its identification period is over,
  * which the test shortens to a few seconds. It runs after the first one: its orders would raise the counts the first
  * test verifies.
+ * <p>
+ * The last test simulates the price service reporting its reactions over HTTP, which it will do once the Reaction
+ * Observer Library can (JEAP-7835). It will be removed again then.
  */
 @Import({DemoSystemEvents.class, ReactionIdentifications.class})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -112,6 +118,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     // not name its operations. The services of the test run on localhost and differ in the context only.
     private static final String PRODUCT_OPERATION = HEADER_ONLY + " GET /api/products/{}";
     private static final String PRICE_OPERATION = NO_MESSAGING + " GET /api/prices/{}";
+    // The reaction of the price service, which only the simulation of its report over HTTP shows: a request to its
+    // price operation calls the product catalog
+    private static final String PRICE_CHECK = reaction(PRICE_OPERATION, PRODUCT_OPERATION);
     private static final String CREDIT_RESERVATION_OPERATION = PARTNER_SERVICE + " POST /api/partners/{}/credit-reservations";
     private static final String RATING_TARGET = "//localhost/" + EXTERNAL;
     private static final String RATING_OPERATION = RATING_TARGET + " GET /{*}";
@@ -354,13 +363,16 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
             assertThat(ReactionObserverMcp.reactions(graph, "reactions")).containsExactlyInAnyOrder(
                     ORDER_SUBMISSION, ORDER_CHECK, ORDER_CHECK_WITH_RATING);
 
-            // the credit reservation is called by the order service and provided by the partner service
+            // the credit reservation is called by the order service and provided by the partner service. The search
+            // also finds the credit reservations of other tests, which share the database of the observer
             JsonPath reservations = mcp.call("find_interfaces",
                     Map.of("query", "credit-reservations", "interfaceType", "http_request"));
-            assertThat(reservations.getString("interfaces[0].anInterface.fqn")).isEqualTo(CREDIT_RESERVATION_OPERATION);
-            assertThat(reservations.getList("interfaces[0].emittingComponents", String.class))
+            assertThat(reservations.getList("interfaces.anInterface.fqn", String.class))
+                    .contains(CREDIT_RESERVATION_OPERATION);
+            String reservation = "interfaces.find { it.anInterface.fqn == '" + CREDIT_RESERVATION_OPERATION + "' }";
+            assertThat(reservations.getList(reservation + ".emittingComponents", String.class))
                     .containsExactly(ORDER_SERVICE);
-            assertThat(reservations.getList("interfaces[0].consumingComponents", String.class))
+            assertThat(reservations.getList(reservation + ".consumingComponents", String.class))
                     .containsExactly(PARTNER_SERVICE);
 
             // the cause of a credit reserved event leads back along the chain to the start endpoint of the order
@@ -398,6 +410,59 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
             assertThat(mcp.errorCode("find_changes", Map.of("since", today)))
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
+        }
+    }
+
+    /**
+     * <b>Simulates the price service {@code jme-ros-no-messaging} reporting its reactions over HTTP, and will be
+     * removed again once the Reaction Observer Library reports over HTTP (JEAP-7835).</b> The price service has no jEAP
+     * Messaging and therefore cannot report over Kafka. With the library, it will report this reaction itself, and the
+     * first test will verify what it reports.
+     * <p>
+     * The test reports what the price service will: the requests of the order service to its price operation, which
+     * call the product catalog, counted as often as the price service has answered them. Then the Reaction Observer
+     * Service sees the part of the chain of an order that no service with the library can see: the price operation is
+     * not only called by the order check, it also triggers a reaction of the price service, and an order sets off the
+     * reactions of the price service, too.
+     */
+    @Test
+    @Order(4)
+    void priceServiceReportingOverHttpClosesTheChainOfAnOrder() {
+        // given: the price requests the price service has answered so far
+        int priceRequests = HttpServerRequests.countByStatus(NO_MESSAGING_BASE_URL, "/api/prices/{productId}").get(200);
+        TestObservation priceOperation = TestObservation.ofHttpRequest(NO_MESSAGING, "GET", "/api/prices/{}");
+        TestReaction priceCheck = new TestReaction(priceOperation,
+                List.of(TestObservation.ofHttpRequest(HEADER_ONLY, "GET", "/api/products/{}")),
+                priceOperation.id());
+
+        // when: they are reported over HTTP in the name of the price service, with the definition of its reaction
+        Instant end = Instant.now();
+        String reportToken = fetchAccessToken(AUTH_BASE_URL, NO_MESSAGING, "secret");
+        ReactionReports.post(ROS_BASE_URL, ReactionReports.report("jme", NO_MESSAGING, end.minusSeconds(300), end,
+                        List.of(ReactionReports.entry(priceCheck, priceRequests, DEMO_REACTION_MODEL_VERSION))),
+                        reportToken)
+                .then().statusCode(204);
+
+        // then: once aggregated and built into the graph, the price service is a component with its reaction
+        await().atMost(Duration.ofMinutes(1)).pollInterval(Duration.ofSeconds(3)).untilAsserted(() -> {
+            String today = LocalDate.now().toString();
+            triggerAggregation(today);
+            JsonPath graphOfPriceService = graphOfApiV2(NO_MESSAGING);
+            assertThat(ReactionGraphs.ofApiV2(graphOfPriceService)).containsExactly(PRICE_CHECK);
+            assertThat(ReactionGraphs.lineagesOfApiV2(graphOfPriceService)).containsExactly(
+                    activeToday(PRICE_CHECK, today));
+            assertThat(ReactionGraphs.mediansOfApiV2(graphOfPriceService)).containsEntry(PRICE_CHECK, priceRequests);
+        });
+
+        // and: the price operation the order check calls triggers the reaction of the price service
+        assertThat(reactionsAt(pathsOfInterfaces("http_request").get(PRICE_OPERATION))).containsExactlyInAnyOrder(
+                ORDER_CHECK, ORDER_CHECK_WITH_RATING, PRICE_CHECK);
+
+        // and: an order sets off the reaction of the price service, next to those of the order and the partner service
+        try (ReactionObserverMcp mcp = ReactionObserverMcp.connect(ROS_HOST_URL, "/" + ROS + "/mcp")) {
+            JsonPath effects = mcp.call("find_reactions", Map.of("interfaceRef", ORDER_ENDPOINT, "depth", 5));
+            assertThat(effects.getList("steps.reaction.component", String.class))
+                    .contains(ORDER_SERVICE, PARTNER_SERVICE, NO_MESSAGING);
         }
     }
 

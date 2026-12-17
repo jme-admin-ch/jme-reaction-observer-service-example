@@ -27,16 +27,7 @@ final class KafkaConsumerGroupAwaiter {
     }
 
     static void waitForAssignment(String groupId, String topic) {
-        Map<String, Object> adminClientConfig = BootServiceIntegrationTestBase.TestProfileResolver.isCI()
-                ? Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, "broker:29092")
-                : Map.of(
-                        AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092",
-                        CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SASL_PLAINTEXT",
-                        SaslConfigs.SASL_MECHANISM, "SCRAM-SHA-512",
-                        SaslConfigs.SASL_JAAS_CONFIG,
-                        "org.apache.kafka.common.security.scram.ScramLoginModule required username=\"user\" password=\"user-secret\";");
-
-        try (AdminClient adminClient = AdminClient.create(adminClientConfig)) {
+        try (AdminClient adminClient = AdminClient.create(adminClientConfig())) {
             await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
                 boolean assigned;
                 try {
@@ -52,5 +43,17 @@ final class KafkaConsumerGroupAwaiter {
                 assertThat(assigned).as("consumer group %s assigned to topic %s", groupId, topic).isTrue();
             });
         }
+    }
+
+    /** The configuration of an admin client of the broker the services of the tests connect to. */
+    static Map<String, Object> adminClientConfig() {
+        return BootServiceIntegrationTestBase.TestProfileResolver.isCI()
+                ? Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, "broker:29092")
+                : Map.of(
+                        AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, "localhost:9092",
+                        CommonClientConfigs.SECURITY_PROTOCOL_CONFIG, "SASL_PLAINTEXT",
+                        SaslConfigs.SASL_MECHANISM, "SCRAM-SHA-512",
+                        SaslConfigs.SASL_JAAS_CONFIG,
+                        "org.apache.kafka.common.security.scram.ScramLoginModule required username=\"user\" password=\"user-secret\";");
     }
 }

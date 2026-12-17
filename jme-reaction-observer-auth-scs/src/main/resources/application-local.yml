@@ -5,7 +5,7 @@ mockserver:
   base-url: "http://localhost:${server.port}/jme-reaction-observer-auth-scs"
 
 # The Reaction Observer Service API accepts bearer tokens only, authorized by the semantic roles
-# '<system-name>_@reactions_#read' and '..._#write'. The roles carry no tenant part: the reaction graph of a
+# '<system-name>_@reactions_#read', '..._#write' and '..._#report'. The roles carry no tenant part: the reaction graph of a
 # system is nobody's system in particular. See the jeap-oauth-mock-server project for the meaning of the
 # configuration parameters.
 oauth-mock-data:
@@ -23,4 +23,13 @@ oauth-mock-data:
       client-secret: "{noop}secret"
       context: "SYS"
       userroles: [ "jme_@reactions_#write" ]
+      audience: [ "https://resources.jme.admin.ch/jme/jme-reaction-observer-service" ]
+
+    # A service that reports its observed reactions over HTTP instead of over Kafka: the price service, which has no
+    # jEAP Messaging. Until the Reaction Observer Library reports over HTTP (JEAP-7835), the integration tests report
+    # in its name.
+    - client-id: "jme-ros-no-messaging"
+      client-secret: "{noop}secret"
+      context: "SYS"
+      userroles: [ "jme_@reactions_#report" ]
       audience: [ "https://resources.jme.admin.ch/jme/jme-reaction-observer-service" ]

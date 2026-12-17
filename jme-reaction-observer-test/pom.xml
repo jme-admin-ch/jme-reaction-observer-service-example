@@ -74,7 +74,7 @@
         <dependency>
             <groupId>ch.admin.bit.jeap</groupId>
             <artifactId>jeap-reaction-observer-service-test</artifactId>
-            <version>14.1.0</version>
+            <version>15.0.0-feature-JEAP-7833-http-ingestion-SNAPSHOT</version>
             <scope>test</scope>
         </dependency>
         <!-- MCP client to call the tools of the Reaction Observer Service like an agent: only the MCP SDK Spring AI

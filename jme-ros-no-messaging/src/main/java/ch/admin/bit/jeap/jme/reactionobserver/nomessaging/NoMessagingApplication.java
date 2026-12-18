@@ -5,7 +5,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Price service of the reaction observer demo system. It stands for services without jEAP Messaging, like the doc
- * service or the ArchRepo, and calls the product catalog.
+ * service or the ArchRepo, and calls the product catalog. Without jEAP Messaging, the jEAP Reaction Observer Library
+ * reports its reactions to the Reaction Observer Service over HTTP.
  */
 @SpringBootApplication
 public class NoMessagingApplication {

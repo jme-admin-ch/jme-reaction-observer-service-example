@@ -10,3 +10,24 @@ jme:
   ros:
     no-messaging:
       product-catalog-url: "http://localhost:8093/jme-ros-header-only"
+
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          reaction-observer:
+            client-secret: secret
+        provider:
+          jme-auth:
+            token-uri: "http://localhost:8180/jme-reaction-observer-auth-scs/oauth2/token"
+
+jeap:
+  reaction:
+    observer:
+      reporting:
+        http:
+          url: "http://localhost:8080/jme-reaction-observer-service"
+      events:
+        # Report the observed reactions every 10 seconds instead of every 5 minutes, for demos and tests
+        observed-event-rate-seconds: 10

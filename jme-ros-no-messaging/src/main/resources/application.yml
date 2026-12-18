@@ -3,6 +3,15 @@ spring:
     name: jme-ros-no-messaging
   main:
     banner-mode: off
+  security:
+    oauth2:
+      client:
+        registration:
+          # The client the reaction reports are sent with; it needs the role jme_@reactions_#report
+          reaction-observer:
+            client-id: ${spring.application.name}
+            authorization-grant-type: client_credentials
+            provider: jme-auth
 
 server:
   servlet:
@@ -14,6 +23,14 @@ springdoc:
     urls-primary-name: Price API
 
 jeap:
+  reaction:
+    observer:
+      # Reaction model version 2: incoming HTTP requests are observed as triggers, outgoing ones as actions, too
+      model-version: 2
+      # Without jEAP Messaging, the library reports over HTTP to the ingestion API of the Reaction Observer Service
+      reporting:
+        http:
+          client-registration-id: reaction-observer
   monitor:
     prometheus:
       password: "{noop}secret"

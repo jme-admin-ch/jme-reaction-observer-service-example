@@ -26,8 +26,7 @@ oauth-mock-data:
       audience: [ "https://resources.jme.admin.ch/jme/jme-reaction-observer-service" ]
 
     # A service that reports its observed reactions over HTTP instead of over Kafka: the price service, which has no
-    # jEAP Messaging. Until the Reaction Observer Library reports over HTTP (JEAP-7835), the integration tests report
-    # in its name.
+    # jEAP Messaging. The integration tests of the HTTP input send their reports by hand with it, too.
     - client-id: "jme-ros-no-messaging"
       client-secret: "{noop}secret"
       context: "SYS"

@@ -3,8 +3,6 @@ package ch.admin.bit.jeap.jme.reactionobserver.test;
 import ch.admin.bit.jeap.jme.reactionobserver.event.order.checked.JmeRosOrderCheckResult;
 import ch.admin.bit.jeap.jme.reactionobserver.test.ReactionIdentifications.Report;
 import ch.admin.bit.jeap.jme.test.BootServiceSpringIntegrationTestBase;
-import ch.admin.bit.jeap.reaction.observer.service.test.model.TestObservation;
-import ch.admin.bit.jeap.reaction.observer.service.test.model.TestReaction;
 import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
@@ -18,7 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
@@ -56,13 +53,14 @@ import static org.awaitility.Awaitility.await;
  *     <li>What the demo system does, independently of what is observed: the result of every order (order checked
  *     event), the requests every called endpoint has answered (per status), and which orders have reserved credit
  *     (credit reserved event).</li>
- *     <li>What the Reaction Observer Service sees of the resulting chains. The order service and the partner service
- *     observe by reaction model version 2: next to the messages, the Reaction Observer Service sees the incoming REST
- *     requests of these services as triggers and the REST calls of the order service as actions. A call is named by
+ *     <li>What the Reaction Observer Service sees of the resulting chains. The order service, the partner service and
+ *     the price service observe by reaction model version 2: next to the messages, the Reaction Observer Service sees
+ *     the incoming REST requests of these services as triggers and their REST calls as actions. The price service has
+ *     no jEAP Messaging and reports its reactions over HTTP, the other two over Kafka. A call is named by
  *     the called service if it names its operations in the response header (partner service, product catalog, price
  *     service), and by the order service itself, by host, context and method, if it does not (external credit
  *     rating). The partner service names the trigger of a credit reservation as it names the operation to the order
- *     service, so the chain continues across the REST call.</li>
+ *     service, so the chain continues across the REST call; so does the price service with its price operation.</li>
  * </ol>
  * What the Reaction Observer Service sees is read through both versions of its graph API: the API v2 shows every kind
  * of interface, the API v1 messages only.
@@ -70,9 +68,6 @@ import static org.awaitility.Awaitility.await;
  * A second test shows that the order service identifies its reactions again once its identification period is over,
  * which the test shortens to a few seconds. It runs after the first one: its orders would raise the counts the first
  * test verifies.
- * <p>
- * The last test simulates the price service reporting its reactions over HTTP, which it will do once the Reaction
- * Observer Library can (JEAP-7835). It will be removed again then.
  */
 @Import({DemoSystemEvents.class, ReactionIdentifications.class})
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -105,8 +100,8 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     private static final String REIDENTIFICATION_PERIOD_PROPERTY = "jeap.reaction.observer.reidentification-period";
     private static final Duration REIDENTIFICATION_PERIOD = Duration.ofSeconds(15);
 
-    // The reaction model version the order service and the partner service observe by (jeap.reaction.observer
-    // .model-version in their application.yml)
+    // The reaction model version the order service, the partner service and the price service observe by
+    // (jeap.reaction.observer.model-version in their application.yml)
     private static final int DEMO_REACTION_MODEL_VERSION = 2;
 
     private static final String ORDER_SUBMITTED = "JmeRosOrderSubmittedEvent";
@@ -118,8 +113,8 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     // not name its operations. The services of the test run on localhost and differ in the context only.
     private static final String PRODUCT_OPERATION = HEADER_ONLY + " GET /api/products/{}";
     private static final String PRICE_OPERATION = NO_MESSAGING + " GET /api/prices/{}";
-    // The reaction of the price service, which only the simulation of its report over HTTP shows: a request to its
-    // price operation calls the product catalog
+    // The reaction of the price service, reported over HTTP: a request to its price operation calls the product
+    // catalog
     private static final String PRICE_CHECK = reaction(PRICE_OPERATION, PRODUCT_OPERATION);
     private static final String CREDIT_RESERVATION_OPERATION = PARTNER_SERVICE + " POST /api/partners/{}/credit-reservations";
     private static final String RATING_TARGET = "//localhost/" + EXTERNAL;
@@ -186,6 +181,11 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                 SERVER_PORT, port(4)));
         startService(NO_MESSAGING, NO_MESSAGING_BASE_URL, Map.of(
                 SERVER_PORT, port(5),
+                OBSERVED_EVENT_RATE, OBSERVED_EVENT_RATE_SECONDS,
+                // the price service reports over HTTP, to the Reaction Observer Service and with a token of the OAuth
+                // mock server of the test
+                "jeap.reaction.observer.reporting.http.url", ROS_BASE_URL,
+                "spring.security.oauth2.client.provider.jme-auth.token-uri", AUTH_BASE_URL + "/oauth2/token",
                 "jme.ros.no-messaging.product-catalog-url", HEADER_ONLY_BASE_URL));
         startService(EXTERNAL, EXTERNAL_BASE_URL, Map.of(
                 SERVER_PORT, port(6),
@@ -285,6 +285,11 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         await().atMost(Duration.ofMinutes(2)).pollInterval(Duration.ofSeconds(3))
                 .untilAsserted(this::assertReactionObserverServiceSeesTheMessagesAndRestCallsOfTheChains);
 
+        // and: the price service has sent its reactions over HTTP, confirmed by the Reaction Observer Service. A failed
+        // attempt is not checked for: the reporter repeats it, and the counts above show that nothing was lost.
+        assertThat(ObservationMetrics.reports(NO_MESSAGING_BASE_URL))
+                .hasEntrySatisfying("success", reports -> assertThat(reports).isPositive());
+
         // and: neither the check of the order with the credit rating without response nor the failed (500) and the
         // rejected (409) credit reservation has been counted as a reaction
         assertFailedAndRejectedExecutionsAreNotCounted();
@@ -294,7 +299,7 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         assertIndexOfInterfacesLeadsAlongTheWholeChain();
 
         // and: the services without the library report no reactions of their own: they are no components
-        assertThat(getComponentNames()).doesNotContain(HEADER_ONLY, NO_MESSAGING, EXTERNAL);
+        assertThat(getComponentNames()).doesNotContain(HEADER_ONLY, EXTERNAL);
     }
 
     /**
@@ -352,11 +357,12 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                     "find_interfaces", "find_causes", "find_reactions", "get_reaction_frequencies",
                     "get_recent_counts", "find_changes");
 
-            // the observer knows the two services of the demo system that report their reactions, and serves its stage
+            // the observer knows the three services of the demo system that report their reactions, over Kafka and
+            // over HTTP, and serves its stage
             JsonPath status = mcp.call("get_observer_status", Map.of());
             assertThat(status.getString("source.stage")).isEqualToIgnoringCase(MCP_STAGE);
             assertThat(status.getList("components.findAll { it.inGraph }.name", String.class))
-                    .contains(ORDER_SERVICE, PARTNER_SERVICE);
+                    .contains(ORDER_SERVICE, PARTNER_SERVICE, NO_MESSAGING);
 
             // the graph of the order service has the reactions the REST API shows
             JsonPath graph = mcp.call("get_reaction_graph", Map.of("component", ORDER_SERVICE));
@@ -384,11 +390,11 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                     .containsExactly(CREDIT_RESERVED, CREDIT_RESERVATION_OPERATION, ORDER_SUBMITTED, ORDER_ENDPOINT);
             assertThat(causeSteps.getLast().get("deadEnd")).isEqualTo("NO_PRODUCER_OBSERVED");
 
-            // an order sets off the reactions of both services, and ends in events no observed component consumes
+            // an order sets off the reactions of all three services, and ends in events no observed component consumes
             JsonPath effects = mcp.call("find_reactions", Map.of("interfaceRef", ORDER_ENDPOINT, "depth", 5));
             Map<String, String> effectNames = ReactionObserverMcp.interfaceNames(effects);
             assertThat(effects.getList("steps.reaction.component", String.class))
-                    .contains(ORDER_SERVICE, PARTNER_SERVICE);
+                    .contains(ORDER_SERVICE, PARTNER_SERVICE, NO_MESSAGING);
             assertThat(effects.getList("deadEnds.anInterface", String.class)).extracting(effectNames::get)
                     .contains(ORDER_CHECKED, CREDIT_RESERVED);
 
@@ -410,59 +416,6 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
             assertThat(mcp.errorCode("find_changes", Map.of("since", today)))
                     .isEqualTo("WINDOW_NOT_AVAILABLE");
-        }
-    }
-
-    /**
-     * <b>Simulates the price service {@code jme-ros-no-messaging} reporting its reactions over HTTP, and will be
-     * removed again once the Reaction Observer Library reports over HTTP (JEAP-7835).</b> The price service has no jEAP
-     * Messaging and therefore cannot report over Kafka. With the library, it will report this reaction itself, and the
-     * first test will verify what it reports.
-     * <p>
-     * The test reports what the price service will: the requests of the order service to its price operation, which
-     * call the product catalog, counted as often as the price service has answered them. Then the Reaction Observer
-     * Service sees the part of the chain of an order that no service with the library can see: the price operation is
-     * not only called by the order check, it also triggers a reaction of the price service, and an order sets off the
-     * reactions of the price service, too.
-     */
-    @Test
-    @Order(4)
-    void priceServiceReportingOverHttpClosesTheChainOfAnOrder() {
-        // given: the price requests the price service has answered so far
-        int priceRequests = HttpServerRequests.countByStatus(NO_MESSAGING_BASE_URL, "/api/prices/{productId}").get(200);
-        TestObservation priceOperation = TestObservation.ofHttpRequest(NO_MESSAGING, "GET", "/api/prices/{}");
-        TestReaction priceCheck = new TestReaction(priceOperation,
-                List.of(TestObservation.ofHttpRequest(HEADER_ONLY, "GET", "/api/products/{}")),
-                priceOperation.id());
-
-        // when: they are reported over HTTP in the name of the price service, with the definition of its reaction
-        Instant end = Instant.now();
-        String reportToken = fetchAccessToken(AUTH_BASE_URL, NO_MESSAGING, "secret");
-        ReactionReports.put(ROS_BASE_URL, ReactionReports.report("jme", NO_MESSAGING, end.minusSeconds(300), end,
-                        List.of(ReactionReports.entry(priceCheck, priceRequests, DEMO_REACTION_MODEL_VERSION))),
-                        reportToken)
-                .then().statusCode(204);
-
-        // then: once aggregated and built into the graph, the price service is a component with its reaction
-        await().atMost(Duration.ofMinutes(1)).pollInterval(Duration.ofSeconds(3)).untilAsserted(() -> {
-            String today = LocalDate.now().toString();
-            triggerAggregation(today);
-            JsonPath graphOfPriceService = graphOfApiV2(NO_MESSAGING);
-            assertThat(ReactionGraphs.ofApiV2(graphOfPriceService)).containsExactly(PRICE_CHECK);
-            assertThat(ReactionGraphs.lineagesOfApiV2(graphOfPriceService)).containsExactly(
-                    activeToday(PRICE_CHECK, today));
-            assertThat(ReactionGraphs.mediansOfApiV2(graphOfPriceService)).containsEntry(PRICE_CHECK, priceRequests);
-        });
-
-        // and: the price operation the order check calls triggers the reaction of the price service
-        assertThat(reactionsAt(pathsOfInterfaces("http_request").get(PRICE_OPERATION))).containsExactlyInAnyOrder(
-                ORDER_CHECK, ORDER_CHECK_WITH_RATING, PRICE_CHECK);
-
-        // and: an order sets off the reaction of the price service, next to those of the order and the partner service
-        try (ReactionObserverMcp mcp = ReactionObserverMcp.connect(ROS_HOST_URL, "/" + ROS + "/mcp")) {
-            JsonPath effects = mcp.call("find_reactions", Map.of("interfaceRef", ORDER_ENDPOINT, "depth", 5));
-            assertThat(effects.getList("steps.reaction.component", String.class))
-                    .contains(ORDER_SERVICE, PARTNER_SERVICE, NO_MESSAGING);
         }
     }
 
@@ -491,11 +444,14 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
      * <li>the partner service: the credit reservation, the operation the order service calls, publishing the credit
      * reserved event. The rejected reservation (409) caused nothing, so it is no reaction of its own; the failed
      * reservation (500) is not counted, see {@link #assertFailedAndRejectedExecutionsAreNotCounted()}.</li>
+     * <li>the price service: the price operation, which the order service calls, calling the product catalog. The
+     * price service reports over HTTP, and its reports carry the definition of the reaction with its counts: unlike
+     * over Kafka, no count can arrive before the reaction is known, so every price request is counted.</li>
      * </ul>
      * The API v2 shows the REST requests and calls as HTTP operations. The API v1 shows the same reactions with their
      * messages only: the reactions triggered by a REST request have no trigger there.
      * <p>
-     * The API v2 also shows the lineage of the reactions: both services observe by reaction model version 2 only, so
+     * The API v2 also shows the lineage of the reactions: the services observe by reaction model version 2 only, so
      * every reaction shows that model version and today as the last day it was observed. No reaction has been counted
      * by a lower model version, so there is no earlier view of a reaction: no reaction has a predecessor, and none is
      * superseded.
@@ -506,17 +462,24 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
 
         JsonPath graphOfOrderService = graphOfApiV2(ORDER_SERVICE);
         JsonPath graphOfPartnerService = graphOfApiV2(PARTNER_SERVICE);
+        JsonPath graphOfPriceService = graphOfApiV2(NO_MESSAGING);
         assertThat(ReactionGraphs.ofApiV2(graphOfOrderService)).containsExactlyInAnyOrder(
                 ORDER_SUBMISSION, ORDER_CHECK, ORDER_CHECK_WITH_RATING);
         assertThat(ReactionGraphs.ofApiV2(graphOfPartnerService)).containsExactly(CREDIT_RESERVATION);
+        assertThat(ReactionGraphs.ofApiV2(graphOfPriceService)).containsExactly(PRICE_CHECK);
+        // every order has asked the price service for the price once
+        assertThat(ReactionGraphs.mediansOfApiV2(graphOfPriceService)).containsEntry(PRICE_CHECK, DEMO_CASES.size() + 1);
 
         assertThat(ReactionGraphs.lineagesOfApiV2(graphOfOrderService)).containsExactlyInAnyOrder(
                 activeToday(ORDER_SUBMISSION, today), activeToday(ORDER_CHECK, today),
                 activeToday(ORDER_CHECK_WITH_RATING, today));
         assertThat(ReactionGraphs.lineagesOfApiV2(graphOfPartnerService)).containsExactly(
                 activeToday(CREDIT_RESERVATION, today));
+        assertThat(ReactionGraphs.lineagesOfApiV2(graphOfPriceService)).containsExactly(
+                activeToday(PRICE_CHECK, today));
         assertThat(ReactionGraphs.predecessorsOfApiV2(graphOfOrderService)).isEmpty();
         assertThat(ReactionGraphs.predecessorsOfApiV2(graphOfPartnerService)).isEmpty();
+        assertThat(ReactionGraphs.predecessorsOfApiV2(graphOfPriceService)).isEmpty();
 
         // The called service is the provider of an HTTP operation it has named itself; the operation the order
         // service has named is provided by "the target", i.e. the host and the context of the call. The start
@@ -530,6 +493,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                 "provider=" + RATING_TARGET + ", method=GET, path=/{*}");
         assertThat(ReactionGraphs.httpOperationsOfApiV2(graphOfPartnerService)).containsExactly(
                 "provider=" + PARTNER_SERVICE + ", method=POST, path=/api/partners/{}/credit-reservations");
+        assertThat(ReactionGraphs.httpOperationsOfApiV2(graphOfPriceService)).containsExactlyInAnyOrder(
+                "provider=" + NO_MESSAGING + ", method=GET, path=/api/prices/{}",
+                "provider=" + HEADER_ONLY + ", method=GET, path=/api/products/{}");
 
         assertThat(reactionsOf(ORDER_SERVICE)).containsExactlyInAnyOrder(
                 ORDER_SUBMISSION_MESSAGES_ONLY, ORDER_CHECK_MESSAGES_ONLY, ORDER_CHECK_MESSAGES_ONLY);
@@ -579,6 +545,8 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
      * service it triggers - the chain continues across the REST call</li>
      * <li>the credit reserved event: the reaction of the partner service publishing it</li>
      * </ol>
+     * The price operation leads off the chain into the price service: the two reactions of the order service calling
+     * it, and the reaction of the price service it triggers, which the price service reports over HTTP.
      * The index covers the whole Reaction Observer Service and may list the interfaces of other tests, too: that the
      * services of the demo system call no other operations is verified on their graphs.
      */
@@ -595,6 +563,8 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         assertThat(reactionsAt(pathsOfHttpOperations.get(CREDIT_RESERVATION_OPERATION))).containsExactlyInAnyOrder(
                 ORDER_CHECK, ORDER_CHECK_WITH_RATING, CREDIT_RESERVATION);
         assertThat(reactionsAt(pathsOfEvents.get(CREDIT_RESERVED))).containsExactly(CREDIT_RESERVATION);
+        assertThat(reactionsAt(pathsOfHttpOperations.get(PRICE_OPERATION))).containsExactlyInAnyOrder(
+                ORDER_CHECK, ORDER_CHECK_WITH_RATING, PRICE_CHECK);
     }
 
     /**

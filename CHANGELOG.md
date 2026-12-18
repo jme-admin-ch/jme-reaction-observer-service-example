@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [19.2.0] - 2026-12-21
+
+### Changed
+- Use jEAP Reaction Observer Library 12.0.0: the price service `jme-ros-no-messaging` has the library and reports its
+  reactions over HTTP, with the client `jme-ros-no-messaging` of the OAuth mock server.
+- `DemoSystemIT` verifies the reaction the price service reports over HTTP instead of simulating its report.
+
 ## [19.1.0] - 2026-12-19
 
 ### Dependencies

@@ -29,8 +29,8 @@ It also contains a small demo system of five services whose reactions the Reacti
   credit reserved event over the transactional outbox.
 * **jme-ros-header-only**: Product catalog, without the Reaction Observer library; will only return the name of
    an executed HTTP operation in a header for a reaction observer.
-* **jme-ros-no-messaging**: Price service without jEAP Messaging and without the Reaction Observer library; calls
-  the product catalog.
+* **jme-ros-no-messaging**: Price service without jEAP Messaging, with the Reaction Observer Library; calls the
+  product catalog and reports its reactions over HTTP.
 * **jme-ros-external**: Credit rating agency standing for a system outside of jEAP; does not return the name of an
   executed HTTP operation in a header for a reaction observer.
 
@@ -118,9 +118,11 @@ Services without jEAP Messaging report their reactions to the ingestion API of t
 counts of one interval, each with the definition of its reaction where the service reports the reaction for the
 first time (see
 [Reaction reports over HTTP](https://github.com/jeap-admin-ch/jeap-reaction-observer-service/blob/master/docs/reaction-reports.md)).
-The report id is a UUID version 7, a new one for each interval, kept for every repetition of its report. The
-Reaction Observer Library cannot report over HTTP yet (JEAP-7835); until then, a report can be sent by hand, e.g.
-the reaction of the price service (`uuidgen --time-v7` needs util-linux 2.41 or newer):
+The report id is a UUID version 7, a new one for each interval, kept for every repetition of its report.
+
+The Reaction Observer Library sends these reports itself in a service without jEAP Messaging, see the price service
+in the [demo system](#reporting-over-http-in-the-demo-system). A report can also be sent by hand, e.g. the reaction
+of the price service (`uuidgen --time-v7` needs util-linux 2.41 or newer):
 
 ```shell
 REPORT_TOKEN=$(curl -s -X POST http://localhost:8180/jme-reaction-observer-auth-scs/oauth2/token \
@@ -202,14 +204,16 @@ so the quantity of an order (1 to 1000) selects the case:
 
 The services and events are named after the domain where they stand for common business services (order
 service, partner service); the other three services model a specific technical situation and are named
-after it. The new services have no security; see the jme-security-example for that. The message types of the
+after it. The new services have no security; see the jme-security-example for that. The price service only has
+the OAuth2 client it reports its reactions with. The message types of the
 events are defined in the [JME message type registry](https://github.com/jme-admin-ch/jme-message-type-registry).
 
 ### What the Reaction Observer Service sees
 
-The order service and the partner service observe by reaction model version 2 of the Reaction Observer Library
-(`jeap.reaction.observer.model-version: 2`): next to the messages, the incoming REST requests of a service are
-observed as triggers, and its outgoing REST calls as actions. The Reaction Observer Service therefore sees:
+The order service, the partner service and the price service observe by reaction model version 2 of the Reaction
+Observer Library (`jeap.reaction.observer.model-version: 2`): next to the messages, the incoming REST requests of a
+service are observed as triggers, and its outgoing REST calls as actions. The order service and the partner service
+report over Kafka, the price service over HTTP. The Reaction Observer Service therefore sees:
 
 * `jme-ros-order-service`: reacts to a request to its start endpoint `POST /api/orders` with
   `JmeRosOrderSubmittedEvent`, and to `JmeRosOrderSubmittedEvent` with `JmeRosOrderCheckedEvent` and the REST
@@ -220,10 +224,11 @@ observed as triggers, and its outgoing REST calls as actions. The Reaction Obser
   `JmeRosCreditReservedEvent`. This is the HTTP operation the order service calls, so the chain of an order
   continues across the REST call: start endpoint → `JmeRosOrderSubmittedEvent` → order check → credit reservation
   → `JmeRosCreditReservedEvent`.
-* `jme-ros-header-only`, `jme-ros-no-messaging` and `jme-ros-external` report no reactions of their own. They
-  appear as the providers of the HTTP operations the order service calls. The call of the price service to the
-  product catalog is not seen: the price service does not have the library. Once the library reports over HTTP
-  (JEAP-7835), the price service will report it; `DemoSystemIT` simulates that until then.
+* `jme-ros-no-messaging`: reacts to a request to `GET /api/prices/{productId}` with the REST call to the product
+  catalog. This is the HTTP operation the order check calls, so the chain of an order also continues into the price
+  service.
+* `jme-ros-header-only` and `jme-ros-external` report no reactions of their own. They appear as the providers of the
+  HTTP operations the order service and the price service call.
 
 A request counts as a reaction if it has been handled successfully: always with a status below 400, with a status
 of 400 to 499 only if it caused at least one action (a message or a call), never with a status of 500 or above.
@@ -262,6 +267,45 @@ identification period (`jeap.reaction.observer.reidentification-period`, 24 hour
 identifies each reaction again the next time it occurs and reports it once more. The Reaction Observer Service
 already knows the reaction, so its graphs do not change. An identification that never reached the Reaction
 Observer Service is therefore reported again the next time the reaction occurs after the period is over.
+
+### Reporting over HTTP in the demo system
+
+The price service has no jEAP Messaging, so the library reports its reactions over HTTP: the transport follows the
+service, `jeap.reaction.observer.reporting.transport` need not be set. The reports go to the ingestion API of the
+Reaction Observer Service, authenticated with the client `jme-ros-no-messaging` of the OAuth mock server, which has
+the role `jme_@reactions_#report`. The service brings the OAuth2 client with `jeap-spring-boot-security-client-starter`
+and keeps its API open with a security configuration of its own. The settings are in its
+[`application.yml`](jme-ros-no-messaging/src/main/resources/application.yml) and
+[`application-local.yml`](jme-ros-no-messaging/src/main/resources/application-local.yml):
+
+```yaml
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          reaction-observer:
+            client-id: ${spring.application.name}
+            client-secret: secret
+            authorization-grant-type: client_credentials
+            provider: jme-auth
+        provider:
+          jme-auth:
+            token-uri: "http://localhost:8180/jme-reaction-observer-auth-scs/oauth2/token"
+jeap:
+  reaction:
+    observer:
+      model-version: 2
+      reporting:
+        http:
+          url: "http://localhost:8080/jme-reaction-observer-service"
+          client-registration-id: reaction-observer
+```
+
+The price service therefore needs the Reaction Observer Service and the OAuth mock server to report; without them,
+it still answers its requests, and its reports are discarded. The reports it sent are counted in the metric
+`jeap_reaction_observer_reports_total`. The options of the transport are described in the documentation of the
+[jEAP Reaction Observer Library](https://github.com/jeap-admin-ch/jeap-reaction-observer/blob/master/docs/http-reporting.md).
 
 ### Running the demo
 
@@ -408,10 +452,10 @@ This will:
    in the API v1 and in the API v2. Then, with the identification period of the order service shortened to
    15 seconds, show that the order service identifies the reaction of its start endpoint again after one period:
    the test reads the topic `jme-reaction-identified` and sees a second report with a new idempotence id.
-   Then ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token.
-   Finally, simulate the price service reporting its reaction over HTTP and show that the chain of an order then
-   continues into the price service. This simulation will be removed again once the library reports over HTTP
-   (JEAP-7835) and the price service reports itself.
+   Then ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token. The price
+   service reports its reaction over HTTP with the library: the test sees it in the graph next to the reactions
+   reported over Kafka, the chain of an order continues into the price service, and every report of the price
+   service has been confirmed.
 5. `ReactionReportIT`: post reaction reports to the HTTP input with the token of the reporting client and verify
    them through the REST API and the MCP server: a reported reaction is served like one reported as events, a
    repeated report counts once, and a report without a token, with the role read or write only, with a report id

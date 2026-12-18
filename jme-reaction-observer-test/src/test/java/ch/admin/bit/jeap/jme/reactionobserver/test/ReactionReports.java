@@ -22,10 +22,9 @@ import static io.restassured.RestAssured.given;
  * reaction where the reaction is reported for the first time. The report id is in the path, a UUID version 7 the
  * reporter generates for each interval and keeps for every repetition of its report.
  * <p>
- * The tests post these reports themselves, as {@link ReactionObserverExampleIT} publishes the events itself: the
- * Reaction Observer Library cannot report over HTTP yet. {@code DemoSystemIT} also uses them to simulate the price
- * service {@code jme-ros-no-messaging} reporting over HTTP; that simulation will be removed again once the library
- * reports over HTTP (JEAP-7835) and the price service reports itself.
+ * The tests of the HTTP input post these reports themselves, as {@link ReactionObserverExampleIT} publishes the
+ * events itself, so that they control every detail of a report. In {@code DemoSystemIT} the price service
+ * {@code jme-ros-no-messaging} reports with the Reaction Observer Library.
  */
 final class ReactionReports {
 

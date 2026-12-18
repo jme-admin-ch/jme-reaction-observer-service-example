@@ -11,8 +11,12 @@
     <name>${project.artifactId}</name>
     <packaging>jar</packaging>
     <description>
-        Price service of the reaction observer demo system: a service without jEAP Messaging, calling the product catalog's REST endpoint.
+        Price service of the reaction observer demo system: a service without jEAP Messaging, calling the product
+        catalog's REST endpoint. It reports its reactions to the Reaction Observer Service over HTTP.
     </description>
+
+    <!-- The version of the jEAP Reaction Observer Library is managed by the jEAP parent. To lift only this service
+         to another library version, set the property jeap-reaction-observer.version here. -->
 
     <dependencies>
         <dependency>
@@ -22,6 +26,16 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-restclient</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ch.admin.bit.jeap</groupId>
+            <artifactId>jeap-reaction-observer-starter</artifactId>
+        </dependency>
+        <!-- The OAuth2 client registration the reaction reports are authenticated with: the starter of the Reaction
+             Observer does not bring an OAuth2 client -->
+        <dependency>
+            <groupId>ch.admin.bit.jeap</groupId>
+            <artifactId>jeap-spring-boot-security-client-starter</artifactId>
         </dependency>
         <dependency>
             <groupId>ch.admin.bit.jeap</groupId>

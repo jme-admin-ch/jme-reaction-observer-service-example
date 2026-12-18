@@ -286,9 +286,11 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
                 .untilAsserted(this::assertReactionObserverServiceSeesTheMessagesAndRestCallsOfTheChains);
 
         // and: the price service has sent its reactions over HTTP, confirmed by the Reaction Observer Service. A failed
-        // attempt is not checked for: the reporter repeats it, and the counts above show that nothing was lost.
-        assertThat(ObservationMetrics.reports(NO_MESSAGING_BASE_URL))
-                .hasEntrySatisfying("success", reports -> assertThat(reports).isPositive());
+        // attempt is not checked for: the reporter repeats it, and the counts above show that nothing was lost. The
+        // reporter counts a success only once it has the answer, which may come after the graph shows the report.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
+                assertThat(ObservationMetrics.reports(NO_MESSAGING_BASE_URL))
+                        .hasEntrySatisfying("success", reports -> assertThat(reports).isPositive()));
 
         // and: neither the check of the order with the credit rating without response nor the failed (500) and the
         // rejected (409) credit reservation has been counted as a reaction

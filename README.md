@@ -454,8 +454,8 @@ This will:
    the test reads the topic `jme-reaction-identified` and sees a second report with a new idempotence id.
    Then ask the [MCP server](#mcp-server) about the demo system with each of its tools, without a token. The price
    service reports its reaction over HTTP with the library: the test sees it in the graph next to the reactions
-   reported over Kafka, the chain of an order continues into the price service, and every report of the price
-   service has been confirmed.
+   reported over Kafka, the chain of an order continues into the price service, and the Reaction Observer Service
+   has accepted reports of the price service (metric `jeap_reaction_observer_reports_total{result="success"}`).
 5. `ReactionReportIT`: post reaction reports to the HTTP input with the token of the reporting client and verify
    them through the REST API and the MCP server: a reported reaction is served like one reported as events, a
    repeated report counts once, and a report without a token, with the role read or write only, with a report id

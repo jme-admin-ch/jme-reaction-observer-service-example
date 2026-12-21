@@ -31,6 +31,9 @@ jeap:
       reporting:
         http:
           client-registration-id: reaction-observer
+          # The system the reactions are reported for. The library would take the component name up to its first
+          # hyphen, which is jme as well; set explicitly, like jeap.messaging.kafka.system-name of the other services
+          system-name: jme
   monitor:
     prometheus:
       password: "{noop}secret"

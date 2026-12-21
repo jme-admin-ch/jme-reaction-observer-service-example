@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /**
  * Reads the reactions of a graph answered by the Reaction Observer Service, in the notation
@@ -132,6 +133,18 @@ final class ReactionGraphs {
                         ((Number) node.get("reactionModelVersion")).intValue(), (String) node.get("lastObserved")))
                 .sorted()
                 .toList();
+    }
+
+    /**
+     * The system of each reaction of a graph of the API v2, by the reaction in the notation "trigger -> {actions}":
+     * the system the component has reported the reaction for.
+     */
+    static Map<String, String> systemsOfApiV2(JsonPath graph) {
+        Map<String, String> notations = notationsOfApiV2(graph);
+        return nodes(graph).stream()
+                .filter(node -> REACTION.equals(node.get(NODE_TYPE)))
+                .collect(Collectors.toMap(node -> notations.get((String) node.get(ID)), node -> (String) node.get("system"),
+                        (first, second) -> first + ", " + second));
     }
 
     /**

@@ -10,7 +10,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - Use jEAP Reaction Observer Library 12.0.0: the price service `jme-ros-no-messaging` has the library and reports its
   reactions over HTTP, with the client `jme-ros-no-messaging` of the OAuth mock server.
-- `DemoSystemIT` verifies the reaction the price service reports over HTTP instead of simulating its report.
+- `DemoSystemIT` verifies the reaction the price service reports over HTTP instead of simulating its report, and the
+  system the services report for.
+- `ReactionObserverWithoutKafkaIT` verifies the reaction the price service reports to the instance without Kafka
+  instead of sending a report by hand.
+- The price service reports for the system `jme`, set explicitly, and its open security filter chain matches its API
+  only, so that Actuator stays secured whatever the order of the chains.
 
 ### Dependencies
 - **ch.admin.bit.jeap:jeap-spring-boot-parent**: 43.4.0 → 44.0.0 (major)

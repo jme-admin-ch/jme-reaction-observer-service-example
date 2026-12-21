@@ -462,8 +462,9 @@ This will:
    other than a UUID version 7 or of an unknown format version is refused, as is another report under a stored id.
 6. `ReactionObserverWithoutKafkaIT`: start the service with its Kafka input switched off
    (`jeap.reaction.observer.service.kafka.enabled=false`) but its Kafka settings in place: it is healthy without a
-   Kafka component, has no consumer on the broker and stores no event published there, and serves the reactions
-   reported over HTTP.
+   Kafka component, has no consumer on the broker and stores no event published there, and serves the reaction the
+   price service `jme-ros-no-messaging` reports to it over HTTP (started under a component name of its own, as the
+   instances of all tests share one database).
 7. Stop all services and containers.
 
 Ensure Docker is running and ports 5433, 5434, 7781 and 9092 are available.

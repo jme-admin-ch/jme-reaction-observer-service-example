@@ -103,6 +103,9 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
     // The reaction model version the order service, the partner service and the price service observe by
     // (jeap.reaction.observer.model-version in their application.yml)
     private static final int DEMO_REACTION_MODEL_VERSION = 2;
+    // The system the services report their reactions for (jeap.messaging.kafka.system-name of the order and the
+    // partner service, jeap.reaction.observer.reporting.http.system-name of the price service)
+    private static final String DEMO_SYSTEM = "jme";
 
     private static final String ORDER_SUBMITTED = "JmeRosOrderSubmittedEvent";
     private static final String ORDER_CHECKED = "JmeRosOrderCheckedEvent";
@@ -291,6 +294,11 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() ->
                 assertThat(ObservationMetrics.reports(NO_MESSAGING_BASE_URL))
                         .hasEntrySatisfying("success", reports -> assertThat(reports).isPositive()));
+        // and: the API of the price service is open - the order service calls it without a token - but its Actuator
+        // is not: the open security chain of the price service matches its API only
+        given().baseUri(NO_MESSAGING_BASE_URL)
+                .when().get("/actuator/prometheus")
+                .then().statusCode(401);
 
         // and: neither the check of the order with the credit rating without response nor the failed (500) and the
         // rejected (409) credit reservation has been counted as a reaction
@@ -471,6 +479,12 @@ class DemoSystemIT extends BootServiceSpringIntegrationTestBase {
         assertThat(ReactionGraphs.ofApiV2(graphOfPriceService)).containsExactly(PRICE_CHECK);
         // every order has asked the price service for the price once
         assertThat(ReactionGraphs.mediansOfApiV2(graphOfPriceService)).containsEntry(PRICE_CHECK, DEMO_CASES.size() + 1);
+        // all services report for the system of the demo system: the order and the partner service over Kafka, the
+        // price service over HTTP
+        assertThat(ReactionGraphs.systemsOfApiV2(graphOfOrderService)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                ORDER_SUBMISSION, DEMO_SYSTEM, ORDER_CHECK, DEMO_SYSTEM, ORDER_CHECK_WITH_RATING, DEMO_SYSTEM));
+        assertThat(ReactionGraphs.systemsOfApiV2(graphOfPartnerService)).containsExactly(entry(CREDIT_RESERVATION, DEMO_SYSTEM));
+        assertThat(ReactionGraphs.systemsOfApiV2(graphOfPriceService)).containsExactly(entry(PRICE_CHECK, DEMO_SYSTEM));
 
         assertThat(ReactionGraphs.lineagesOfApiV2(graphOfOrderService)).containsExactlyInAnyOrder(
                 activeToday(ORDER_SUBMISSION, today), activeToday(ORDER_CHECK, today),

@@ -19,6 +19,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Dependencies
 - **ch.admin.bit.jeap:jeap-spring-boot-parent**: 43.4.0 → 44.0.0 (major)
+- **ch.admin.bit.jeap:jeap-reaction-observer-service-instance**: 15.0.0-feature-JEAP-7833-http-ingestion-SNAPSHOT →
+  15.1.0, the released Reaction Observer Service instead of a feature snapshot
 
 ## [19.1.0] - 2026-12-19
 

@@ -5,7 +5,7 @@
     <parent>
         <groupId>ch.admin.bit.jeap</groupId>
         <artifactId>jeap-spring-boot-parent</artifactId>
-        <version>43.4.0</version>
+        <version>44.0.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
 
@@ -45,8 +45,6 @@
         <maven.javadoc.skip>false</maven.javadoc.skip>
         <!-- Version of the JmeRos* message types of the demo system in the jme-message-type-registry -->
         <jme-ros-message-types.version>1.0.0</jme-ros-message-types.version>
-        <!-- The jEAP Reaction Observer Library is managed by the jEAP parent; 12.0.0 reports over HTTP, too -->
-        <jeap-reaction-observer.version>12.0.0-feature-JEAP-7832-transport-reporting-SNAPSHOT</jeap-reaction-observer.version>
     </properties>
 
     <modules>

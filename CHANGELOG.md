@@ -12,6 +12,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   reactions over HTTP, with the client `jme-ros-no-messaging` of the OAuth mock server.
 - `DemoSystemIT` verifies the reaction the price service reports over HTTP instead of simulating its report.
 
+### Dependencies
+- **ch.admin.bit.jeap:jeap-spring-boot-parent**: 43.4.0 → 44.0.0 (major)
+
 ## [19.1.0] - 2026-12-19
 
 ### Dependencies
